@@ -20,6 +20,7 @@ import { createExternalTriage, MAX_CLARIFY_ROUNDS, validateTriage } from './plan
 import { createNerClient, nerConfigFromEnv } from './privacy/nerClient.js';
 import { createNerLayer } from './privacy/nerLayer.js';
 import { normalizeUserText } from './privacy/inputNormalize.js';
+import { checkUserMessage, PII_LEVEL } from './privacy/piiNotice.js';
 import { createProxyFetch, parseProxyUrl } from './planner/proxyFetch.js';
 import { validatePlan } from './planner/validator.js';
 import { planLocally } from './planner/localPlanner.js';
@@ -31,9 +32,14 @@ import { buildEmergencyAction, buildUiAction } from './executor/resultBuilder.js
 import { bookingModeFromEnv, bookingReplyText, buildBookingRequest, summarizeBooking } from './demo/chatBridge.js';
 import { UNKNOWN_SPECIALTIES } from './privacy/unknownSpecialties.js';
 
+/* Ответы на предупреждение о персональных данных: интерфейс показывает их плашкой с подсветкой. */
+const PII_BLOCK_REPLY = 'Сообщение не обработано: в нём есть персональные данные — они выделены красным. Уберите их и отправьте ещё раз. Чтобы подобрать врача, достаточно описать жалобу и удобное время.';
+const PII_WARN_REPLY = 'Похоже, в сообщении могут быть персональные данные — они выделены жёлтым, поэтому внешнему ИИ оно не отправлено. Исправьте запрос или получите ответ без внешнего ИИ.';
+
 /* Реплика целиком — благодарность или «понятно», без нового запроса. */
 const THANKS_ONLY = /^(?:(?:ок|окей|хорошо|понятно|ясно|отлично|супер|класс|ага|угу)[\s,!.)]*)*(?:спасибо|спс|благодарю|thanks|спасибки)(?:\s+(?:большое|огромное|вам|за\s+помощь))*[\s,!.)🙏😊👍]*$|^(?:понятно|ясно|хорошо|ок|окей)[\s,!.]*$/u;
 import { SPECIALTY_CANON } from '../shared/specialties.js';
+import { sanitizeAiAction } from '../shared/contract.js';
 import { getDemoCatalog } from './demo/catalog.js';
 import { demoNow } from './demo/time.js';
 import { publicClinicsHidden } from './demo/flags.js';
@@ -116,6 +122,13 @@ export const createPipeline = ({
    * /api/demo/search. now — «текущее» время демо (DEMO_NOW в тестах).
    */
   booking = { enabled: false, now: () => Date.now() },
+  /*
+   * Предупреждение о персональных данных (privacy/piiNotice.js): явные данные —
+   * запрос не обрабатывается, возможные — внешней модели не отправляется.
+   * Включено на сервере (buildDefaultPipeline); в тестах шлюза — выключено, чтобы
+   * они по-прежнему проверяли маскировку.
+   */
+  piiNotice = false,
 }) => {
   const resolver = createEntityResolver(catalog);
   const allowedServices = new Map(
@@ -238,6 +251,29 @@ export const createPipeline = ({
       probe = null,
     }) {
       const started = Date.now();
+      /*
+       * Персональные данные в последней реплике — до любой обработки, по той строке,
+       * что прислал браузер (границы фрагментов совпадут с его подсветкой). «Ответить
+       * без внешнего ИИ» помечает реплику local: такой разговор дальше идёт только
+       * локально, а жёлтое предупреждение в нём не повторяется.
+       */
+      const localOnly = Array.isArray(messages) && messages.some((message) => message?.role === 'user' && message.local === true);
+      if (piiNotice) {
+        const last = [...(Array.isArray(messages) ? messages : [])].reverse().find((message) => message?.role === 'user' && typeof message.content === 'string');
+        const notice = last ? checkUserMessage(last.content, { inspectTurn: gateway.inspectTurn }) : null;
+        if (notice && (notice.level === PII_LEVEL.BLOCK || (notice.level === PII_LEVEL.WARN && !localOnly))) {
+          metrics.increment('privacy.notice', { level: notice.level });
+          logger.event('privacy.notice', { level: notice.level, kinds: [...new Set(notice.items.map((item) => item.label))] });
+          return {
+            action: sanitizeAiAction({
+              replyText: notice.level === PII_LEVEL.BLOCK ? PII_BLOCK_REPLY : PII_WARN_REPLY,
+              privacy: { level: notice.level, items: notice.items, length: notice.length },
+            }),
+            diagnostics: { decision: 'privacy_notice', planSource: 'none', stops: 0, cpuMs: 0 },
+          };
+        }
+      }
+      if (localOnly) takeExternalBudget = () => false;
       // Вход — к виду, в котором правила видят то же, что человек (privacy/inputNormalize.js):
       // невидимые символы, двойники букв, разметка и латинская раскладка не обходят шлюз.
       messages = (Array.isArray(messages) ? messages : []).map((message) => (message && typeof message.content === 'string' ? { ...message, content: normalizeUserText(message.content) } : message));
@@ -837,6 +873,7 @@ const buildDefaultPipeline = async () => {
     routing: await createRoutingProviderFromEnv(),
     booking: { enabled: bookingModeFromEnv(), publicHidden: publicClinicsHidden(), now: () => demoNow() },
     labs,
+    piiNotice: process.env.ASSISTANT_PII_NOTICE !== 'off',
   });
 };
 

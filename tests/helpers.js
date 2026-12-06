@@ -61,7 +61,7 @@ export const makeRecordingPlanner = (respond) => {
   };
 };
 
-export const makeTestPipeline = ({ respond = null, catalog = null, vault = null, outboundMode = undefined, booking = undefined, triage = null, labs = null, ner = null } = {}) => {
+export const makeTestPipeline = ({ respond = null, catalog = null, vault = null, outboundMode = undefined, booking = undefined, triage = null, labs = null, ner = null, piiNotice = false } = {}) => {
   const resolvedCatalog = catalog || fixtureCatalog();
   const resolvedVault = vault || makeVault();
   const { planner, sent } = makeRecordingPlanner(
@@ -88,6 +88,7 @@ export const makeTestPipeline = ({ respond = null, catalog = null, vault = null,
       ...(triage ? { triage } : {}),
       ...(labs ? { labs } : {}),
       ...(ner ? { ner } : {}),
+      ...(piiNotice ? { piiNotice } : {}),
     }),
   };
 };

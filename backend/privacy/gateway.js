@@ -1162,7 +1162,18 @@ export const createPrivacyGateway = ({
     return { ...decision, triage, request, requestId, sessionId: session, context };
   };
 
-  return Object.freeze({ process, policyVersion: POLICY_VERSION, policy: POLICY });
+  /*
+   * Найденное в одной реплике — для предупреждения о персональных данных
+   * (privacy/piiNotice.js): вид, границы в исходной строке и уверенность, без
+   * самого текста. Тот же разбор, что и при маскировке: врачи и клиники из
+   * справочника, улицы для поиска и родство уже отделены.
+   */
+  const inspectTurn = (content) => {
+    const analysis = analyzeTurn(String(content ?? ''));
+    return analysis.entities.map(({ kind, start, end, confidence, matcher }) => ({ kind, start, end, confidence, matcher }));
+  };
+
+  return Object.freeze({ process, inspectTurn, policyVersion: POLICY_VERSION, policy: POLICY });
 };
 
 /*
