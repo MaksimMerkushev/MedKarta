@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createServer, createSteps, expect, requireBrowser, shotsDir } from './e2e-lib.mjs';
+import { createServer, createSteps, expect, requireBrowser, shotsDir, acceptAssistantNotice } from './e2e-lib.mjs';
 
 const chromium = await requireBrowser();
 const SHOTS = shotsDir();
@@ -165,6 +165,7 @@ try {
     const chat = await newPage(browser, { width: 1440, height: 900 });
     await chat.goto(BASE, { waitUntil: 'networkidle' });
     await chat.getByRole('button', { name: 'Открыть AI-ассистента' }).first().click();
+    await acceptAssistantNotice(chat);
     const input = chat.locator('input[placeholder="Опишите симптомы..."]:visible').first();
     await input.fill('Хочу сдать ОАК и ферритин завтра утром до 2000 рублей');
     await input.press('Enter');

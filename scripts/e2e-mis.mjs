@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createServer, createSteps, expect, requireBrowser, shotsDir } from './e2e-lib.mjs';
+import { createServer, createSteps, expect, requireBrowser, shotsDir, acceptAssistantNotice } from './e2e-lib.mjs';
 import { loadSqlite } from '../backend/demo/bookingStore.js';
 import { createMisLedger } from '../backend/booking/mis/ledger.js';
 import { createMisSimulator } from '../backend/booking/mis/simulator/server.js';
@@ -102,6 +102,7 @@ try {
     page.on('pageerror', (error) => pageErrors.push(String(error?.message || error)));
     await page.goto(BASE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Открыть AI-ассистента' }).first().click();
+    await acceptAssistantNotice(page);
     const input = page.locator('input[placeholder="Опишите симптомы..."]:visible').first();
     await input.fill('Нужен травматолог');
     await input.press('Enter');
@@ -132,6 +133,7 @@ try {
     page.on('pageerror', (error) => pageErrors.push(String(error?.message || error)));
     await page.goto(BASE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Открыть AI-ассистента' }).first().click();
+    await acceptAssistantNotice(page);
     const input = page.locator('input[placeholder="Опишите симптомы..."]:visible').first();
     await input.fill('Нужен травматолог');
     await input.press('Enter');

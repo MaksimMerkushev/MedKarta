@@ -186,3 +186,18 @@ export const acceptTermsIfShown = async (page) => {
   await box.check();
   return true;
 };
+
+/**
+ * Предупреждение о персональных данных при первом открытии ассистента: «Понятно» —
+ * как сделал бы человек. Без него поле ввода закрыто.
+ */
+export const acceptAssistantNotice = async (page) => {
+  const button = page.locator('[data-testid=ai-pii-accept]:visible').first();
+  try {
+    await button.waitFor({ state: 'visible', timeout: 10_000 });
+  } catch {
+    return false;
+  }
+  await button.click();
+  return true;
+};
