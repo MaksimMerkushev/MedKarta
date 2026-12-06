@@ -169,17 +169,28 @@ describe('Конвейер: предупреждение о ПДн до любо
     assert.ok(!JSON.stringify(action).includes('Петров'));
   });
 
-  it('возможные данные — жёлтое: внешней модели не отправлено', async () => {
+  it('возможные данные — жёлтое: ответ есть, но без внешней модели, в предупреждении только границы', async () => {
     const { pipeline, sent, triageCalls } = setup();
-    const { action } = await pipeline.handle({ messages: [user('меня зовут Гульнара, болит живот')] });
+    const text = 'меня зовут Гульнара, болит живот';
+    const { action } = await pipeline.handle({ messages: [user(text)], takeExternalBudget: () => true });
     assert.equal(action.privacy.level, 'warn');
+    assert.ok(action.privacy.items.some((item) => text.slice(item.start, item.end) === 'Гульнара'));
+    assert.ok(action.replyText.length > 0 && !/персональные данные/u.test(action.replyText), action.replyText);
     assert.equal(sent.length, 0);
     assert.equal(triageCalls.length, 0);
+    assert.ok(!JSON.stringify(action.privacy).includes('Гульнара'));
   });
 
-  it('«ответить без внешнего ИИ» (local) — ответ есть, внешних вызовов нет, жёлтое не повторяется', async () => {
+  it('та же жалоба без имени уходит к внешней модели — значит, выше её остановило именно предупреждение', async () => {
+    const { pipeline, triageCalls } = setup();
+    const { action } = await pipeline.handle({ messages: [user('болит живот')], takeExternalBudget: () => true });
+    assert.equal(action.privacy, null);
+    assert.ok(triageCalls.length > 0);
+  });
+
+  it('после жёлтого (реплика с local) разговор без внешней модели и для обычных реплик', async () => {
     const { pipeline, sent, triageCalls } = setup();
-    const { action } = await pipeline.handle({ messages: [user('меня зовут Гульнара, болит живот', { local: true })], takeExternalBudget: () => true });
+    const { action } = await pipeline.handle({ messages: [user('меня зовут Гульнара', { local: true }), user('болит живот')], takeExternalBudget: () => true });
     assert.equal(action.privacy, null);
     assert.ok(action.replyText.length > 0);
     assert.equal(sent.length, 0);
