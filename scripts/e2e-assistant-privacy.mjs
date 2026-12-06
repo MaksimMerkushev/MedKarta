@@ -174,7 +174,8 @@ try {
     const box = await card.boundingBox();
     const lane = await card.evaluate((node) => node.parentElement.getBoundingClientRect().width);
     expect(box.width >= lane - 1, `ширина плашки ${box.width} из ${lane}`);
-    expect(box.height <= 72, `высота плашки ${box.height}`);
+    // Жёлтая — с просьбой не отправлять данные: до четырёх строк при двух видах данных.
+    expect(box.height <= 92, `высота плашки ${box.height}`);
     const text = await assistantWindow(page).innerText();
     expect(/гастроэнтеролог|терапевт/iu.test(text.split('Выделенное не отправлено внешнему ИИ').pop()), 'нет ответа по жалобе после плашки');
     expect(!/без внешнего ИИ\.|новый разговор/iu.test(text), 'остался режим «без внешнего ИИ»');
