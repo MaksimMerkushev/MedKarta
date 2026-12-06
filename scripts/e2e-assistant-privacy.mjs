@@ -6,10 +6,10 @@
  * настоящем сервере и в настоящем браузере (Chromium). Ключей модели нет: наружу ничего
  * не уходит. Все данные в репликах вымышлены.
  *   — API: явные данные — красное (в ответе только границы, без текста); возможные —
- *     жёлтое вместе с ответом без внешнего ИИ; обычные запросы не помечаются;
+ *     жёлтое вместе с ответом по жалобе; обычные запросы не помечаются;
  *   — браузер: предупреждение при первом открытии (поле закрыто до «Понятно», после
  *     перезагрузки не повторяется), красная плашка с подсветкой и текстом в поле,
- *     жёлтая плашка и ответ без внешнего ИИ (дальше разговор тоже без него), плашки
+ *     жёлтая плашка и сразу ответ (выделенное вырезано, разговор дальше обычный), плашки
  *     узкие и на всю ширину окна, телефон 375 px, тёмная тема;
  *   — персональные данные не попадают в журнал сервера.
  *
@@ -98,7 +98,7 @@ try {
     expect(!JSON.stringify(action).includes('89171234567') && !JSON.stringify(action).includes('Петров'), 'в ответе повторён текст');
   });
 
-  await step('2. API: возможные данные — жёлтое и сразу ответ по жалобе (без внешнего ИИ)', async () => {
+  await step('2. API: возможные данные — жёлтое и сразу ответ по жалобе', async () => {
     const warn = await chat([{ role: 'user', content: YELLOW_TEXT }]);
     expect(warn.privacy?.level === 'warn', `уровень: ${warn.privacy?.level}`);
     expect(/гастроэнтеролог|терапевт/iu.test(warn.replyText), `ответ: ${warn.replyText}`);
@@ -156,7 +156,7 @@ try {
     await page.close();
   });
 
-  await step('6. Компьютер 1440 px: жёлтое — узкая плашка на всю ширину, ответ сразу, дальше без внешнего ИИ', async () => {
+  await step('6. Компьютер 1440 px: жёлтое — узкая плашка на всю ширину, ответ сразу, разговор дальше обычный', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const bodies = [];
     page.on('request', (request) => { if (request.url().endsWith('/api/chat')) bodies.push(request.postData() || ''); });
@@ -176,8 +176,8 @@ try {
     expect(box.width >= lane - 1, `ширина плашки ${box.width} из ${lane}`);
     expect(box.height <= 72, `высота плашки ${box.height}`);
     const text = await assistantWindow(page).innerText();
-    expect(/гастроэнтеролог|терапевт/iu.test(text.split('Не отправлено внешнему ИИ').pop()), 'нет ответа по жалобе после плашки');
-    await page.locator('[data-testid=ai-local-mode]:visible').waitFor({ timeout: 5_000 });
+    expect(/гастроэнтеролог|терапевт/iu.test(text.split('Выделенное не отправлено внешнему ИИ').pop()), 'нет ответа по жалобе после плашки');
+    expect(!/без внешнего ИИ\.|новый разговор/iu.test(text), 'остался режим «без внешнего ИИ»');
     // Подбор загрузился, а окно осталось на реплике с подсветкой: плашка видна.
     await page.locator('[aria-label="AI-помощник МедКарты"] section:visible').first().waitFor({ timeout: 15_000 });
     await page.waitForTimeout(1200);
@@ -190,11 +190,12 @@ try {
     });
     expect(inView, 'жёлтая плашка ушла за край окна');
     await shot(assistantWindow(page), '03-yellow');
-    // Следующая реплика уходит с пометкой local у прежней: разговор остаётся без внешнего ИИ.
+    // Следующая реплика — обычный запрос: без пометок «только локально», прежняя реплика в истории.
     await send(page, 'а завтра вечером можно?');
     await page.waitForFunction(() => !document.querySelector('[data-testid="ai-typing"]'), null, { timeout: 20_000 });
     const last = JSON.parse(bodies.at(-1) || '{}');
-    expect(last.messages?.length === 2 && last.messages.every((message) => message.local === true), `тело запроса: ${JSON.stringify(last.messages?.map((message) => message.local))}`);
+    expect(last.messages?.length === 2 && last.messages.every((message) => !('local' in message)), `тело запроса: ${JSON.stringify(last.messages)}`);
+    expect(await page.locator('[data-testid=ai-privacy-card]:visible').count() === 1, 'плашка повторилась на обычной реплике');
     await page.waitForTimeout(400);
     await shot(assistantWindow(page), '04-yellow-followup');
     await page.close();

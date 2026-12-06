@@ -139,8 +139,6 @@ export default function AIAssistant({
   const [isLoading, setIsLoading] = useState(false);
   // Предупреждение о персональных данных при первом открытии: пока не «Понятно», поле закрыто.
   const [noticeSeen, setNoticeSeen] = useState(readPiiNoticeSeen);
-  // После жёлтого предупреждения: до нового разговора запросы идут только локально.
-  const [localMode, setLocalMode] = useState(false);
   // Счётчик отправок: на каждую значок «самолётика» улетает и возвращается.
   const [sent, setSent] = useState(0);
   const reduceMotion = useReducedMotion();
@@ -199,7 +197,6 @@ export default function AIAssistant({
     abortRef.current = null;
     setIsLoading(false);
     setInputValue('');
-    setLocalMode(false);
     setMessages([GREETING]);
     inputRef.current?.focus();
   }, []);
@@ -245,7 +242,7 @@ export default function AIAssistant({
     if (fromInput) setInputValue('');
     setSent((count) => count + 1);
     const userId = bumpId(nextIdRef);
-    const nextMessages = [...messages, { id: userId, role: 'user', content: userText, ...(localMode ? { local: true } : {}) }];
+    const nextMessages = [...messages, { id: userId, role: 'user', content: userText }];
     setMessages(nextMessages);
     setIsLoading(true);
 
@@ -263,8 +260,8 @@ export default function AIAssistant({
        * Персональные данные: фрагменты подсвечиваются по границам от сервера — в той же
        * строке, что видел сервер (пробелы схлопнуты так же).
        *   красное — реплика «не отправлена» (в историю не идёт), текст возвращается в поле;
-       *   жёлтое  — ответ уже получен без внешнего ИИ; реплика помечается local, и разговор
-       *             дальше тоже идёт без него.
+       *   жёлтое  — выделенное сервер вырезал (и вырезает из истории в следующих запросах),
+       *             остальное обработано как обычно; ответ — ниже плашки.
        */
       const shown = result.privacy ? cleanText(userText, LIMITS.MAX_MESSAGE_CHARS) || userText : userText;
       const card = result.privacy ? { id: bumpId(nextIdRef), role: 'assistant', kind: 'privacy', privacy: result.privacy } : null;
@@ -276,9 +273,8 @@ export default function AIAssistant({
         setInputValue(userText);
         return;
       }
-      if (result.privacy) setLocalMode(true);
       setMessages((prev) => [
-        ...(card ? prev.map((message) => (message.id === userId ? { ...message, content: shown, local: true, privacy: result.privacy } : message)) : prev),
+        ...(card ? prev.map((message) => (message.id === userId ? { ...message, content: shown, privacy: result.privacy } : message)) : prev),
         ...(card ? [card] : []),
         { id: messageId, role: 'assistant', content: result.replyText, quickReplies: result.quickReplies || null, ...(card ? { afterWarn: true } : {}) },
       ]);
@@ -296,7 +292,7 @@ export default function AIAssistant({
         setIsLoading(false);
       }
     }
-  }, [isLoading, messages, onApplyTriage, onLoginRequired, noticeSeen, localMode]);
+  }, [isLoading, messages, onApplyTriage, onLoginRequired, noticeSeen]);
 
   const handleSend = useCallback(() => sendText(inputValue, { fromInput: true }), [sendText, inputValue]);
 
@@ -389,13 +385,6 @@ export default function AIAssistant({
     </div>
   ));
 
-  /* Разговор без внешнего ИИ — заметная строка над полем ввода, сброс — «Новый разговор». */
-  const localModeNote = (className) => (localMode ? (
-    <p className={`mb-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100 ${className}`} data-testid="ai-local-mode">
-      Этот разговор — без внешнего ИИ. Чтобы вернуть его, начните новый разговор (↺).
-    </p>
-  ) : null);
-
   /* Кнопка отправки: нажатие сжимает её, «самолётик» улетает вверх-вправо и возвращается. */
   const sendIcon = (size) => (
     <Motion.span
@@ -468,7 +457,6 @@ export default function AIAssistant({
         </div>
 
         <div className="border-t border-slate-100 p-3 dark:border-slate-700" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>
-          {localModeNote('text-[12px]')}
           <div className="relative flex items-center gap-2">
             <label className="sr-only" htmlFor="ai-input-mobile">
               Опишите, какой специалист нужен
@@ -570,7 +558,6 @@ export default function AIAssistant({
       </div>
 
       <div className="shrink-0 border-t border-slate-100 p-3 dark:border-slate-700">
-        {localModeNote('text-[11px]')}
         <div className="relative flex items-center gap-2">
           <label className="sr-only" htmlFor="ai-input-desktop">
             Опишите, какой специалист нужен

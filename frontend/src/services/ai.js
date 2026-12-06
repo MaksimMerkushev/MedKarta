@@ -70,8 +70,6 @@ export const packMessages = (chatMessages) => {
     .map((message) => ({
       role: 'user',
       content: message.content.slice(0, LIMITS.MAX_MESSAGE_CHARS),
-      // «Ответить без внешнего ИИ»: сервер ведёт такой разговор только локально.
-      ...(message.local ? { local: true } : {}),
     }));
   while (turns.length > 1 && byteLength(JSON.stringify(turns)) > HISTORY_BUDGET_BYTES) turns.shift();
   return turns;
