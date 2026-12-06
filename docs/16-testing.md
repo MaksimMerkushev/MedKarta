@@ -280,6 +280,7 @@ npm run lint
 npm run test:e2e                         # сквозные проверки: админ-панель, вход и приглашения, регистрация и письма (нужны dist/ и Playwright)
 npm run test:e2e:auth                    # вход, второй фактор, приглашения: 375/768/1440, клавиатура, reduced motion
 npm run test:e2e:register                # регистрация, восстановление, смена email, TOTP — с учебным SMTP-сервером
+npm run test:e2e:mobile                  # телефоны 320/360/375: без прокрутки вбок, шапки, кнопки под палец, часы работы
 node --test tests/secure-auth.test.js    # регистрация, MFA, защита входа, почта, миграция
 node --test tests/secure-auth-audit.test.js  # исправления аудита: сброс пароля при MFA, критичные действия, очередь писем и перезапуск, UV
 ```
