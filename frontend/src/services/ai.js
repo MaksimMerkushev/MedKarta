@@ -64,11 +64,14 @@ const byteLength = (text) => new TextEncoder().encode(text).length;
 
 export const packMessages = (chatMessages) => {
   const turns = (Array.isArray(chatMessages) ? chatMessages : [])
-    .filter((message) => message && message.role === 'user' && typeof message.content === 'string')
+    // Реплика, остановленная предупреждением о персональных данных, в историю не попадает.
+    .filter((message) => message && message.role === 'user' && typeof message.content === 'string' && !message.withheld)
     .slice(-LIMITS.MAX_USER_TURNS)
     .map((message) => ({
       role: 'user',
       content: message.content.slice(0, LIMITS.MAX_MESSAGE_CHARS),
+      // «Ответить без внешнего ИИ»: сервер ведёт такой разговор только локально.
+      ...(message.local ? { local: true } : {}),
     }));
   while (turns.length > 1 && byteLength(JSON.stringify(turns)) > HISTORY_BUDGET_BYTES) turns.shift();
   return turns;

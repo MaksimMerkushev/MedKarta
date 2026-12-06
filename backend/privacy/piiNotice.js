@@ -31,26 +31,8 @@ import { isMedicalPhrase } from './medicalLexicon.js';
 
 export const PII_LEVEL = Object.freeze({ NONE: 'none', WARN: 'warn', BLOCK: 'block' });
 
-/** Подписи для человека: что именно выделено. */
-export const PII_LABELS = Object.freeze({
-  name: 'имя',
-  fullName: 'ФИО',
-  phone: 'телефон',
-  email: 'электронная почта',
-  document: 'номер документа',
-  account: 'номер карты или счёта',
-  address: 'адрес',
-  addressFlat: 'адрес с квартирой',
-  handle: 'ник или профиль в соцсети',
-  link: 'ссылка',
-  plate: 'госномер автомобиля',
-  birthDate: 'дата рождения',
-  maybeBirthDate: 'дата, похожая на дату рождения',
-  workplace: 'место работы или учёбы',
-  coordinates: 'координаты',
-  detail: 'приметная подробность о человеке',
-  encoded: 'закодированный текст',
-});
+/** Подписи для человека: что именно выделено (общие с интерфейсом). */
+export { PRIVACY_LABELS as PII_LABELS } from '../../shared/contract.js';
 
 const BLOCK_KINDS = new Map([
   [ENTITY_KIND.PHONE, 'phone'],

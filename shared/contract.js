@@ -231,6 +231,27 @@ export const sanitizeAiAction = (raw) => {
   };
 };
 
+/** Что выделено в реплике: подписи для предупреждения о персональных данных. */
+export const PRIVACY_LABELS = Object.freeze({
+  name: 'имя',
+  fullName: 'ФИО',
+  phone: 'телефон',
+  email: 'электронная почта',
+  document: 'номер документа',
+  account: 'номер карты или счёта',
+  address: 'адрес',
+  addressFlat: 'адрес с квартирой',
+  handle: 'ник или профиль в соцсети',
+  link: 'ссылка',
+  plate: 'госномер автомобиля',
+  birthDate: 'дата рождения',
+  maybeBirthDate: 'дата, похожая на дату рождения',
+  workplace: 'место работы или учёбы',
+  coordinates: 'координаты',
+  detail: 'приметная подробность о человеке',
+  encoded: 'закодированный текст',
+});;
+
 const PRIVACY_LEVELS = ['block', 'warn'];
 /**
  * Предупреждение о персональных данных (backend/privacy/piiNotice.js): уровень и границы
