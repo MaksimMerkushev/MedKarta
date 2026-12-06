@@ -9,7 +9,7 @@
  *   /labs/lab/:id         — лаборатория: филиалы, часы, цены
  *   /labs/test/:code      — исследование: подготовка, где сделать, пример бланка
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AttributionControl, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -39,6 +39,14 @@ const TURNAROUND_OPTIONS = [['', 'Любой срок'], ['10', 'В день с�
 const SORT_OPTIONS = [['total', 'Дешевле'], ['distance', 'Ближе'], ['turnaround', 'Быстрее результат'], ['soonest', 'Раньше время']];
 const MINUTES_OPTIONS = [['', 'Любое'], ['10', 'до 10 мин'], ['20', 'до 20 мин'], ['30', 'до 30 мин']];
 const CENTER = [55.7963, 49.1088];
+
+/** «Пн–Пт 08:00–18:00 · Сб …»: перенос строки только между пунктами, не внутри «08:00–18:00». */
+const Segments = ({ parts }) => parts.map((part, index) => (
+  <Fragment key={`${index}:${part}`}>
+    {index > 0 && ' · '}
+    <span className="whitespace-nowrap">{part}</span>
+  </Fragment>
+));
 
 const dateToKey = (date) => {
   if (!date || date.kind === 'any') return 'any';
@@ -297,7 +305,7 @@ function CatalogView({ catalog, cart, setCart, initialRequest, onMyBookings }) {
                 <label className="relative block">
                   <span className="sr-only">Поиск исследования</span>
                   <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Например: ферритин, ТТГ, общий анализ крови" data-testid="labs-search"
+                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Например: ферритин или ТТГ" data-testid="labs-search"
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-[14px] dark:border-slate-700 dark:bg-slate-800" />
                 </label>
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -508,9 +516,9 @@ function LabView({ id, cart, onMyBookings }) {
                     <li key={branch.id} className="rounded-2xl border border-slate-100 p-3 text-[13px] dark:border-slate-800" data-testid="labs-branch">
                       <p className="font-semibold">{branch.name}</p>
                       <p className="flex items-start gap-1 text-slate-500"><MapPin size={13} className="mt-0.5 shrink-0" aria-hidden="true" />{branch.address}</p>
-                      <p className="mt-1">Работает: {describeWeekly(branch.hours)}</p>
-                      <p>Приём биоматериала: {describeWeekly(branch.collection)}</p>
-                      <p className="mt-1 text-slate-500">{branch.fees.map((fee) => `${fee.name} — ${formatRub(fee.price)}`).join(' · ')}</p>
+                      <p className="mt-1">Работает: <Segments parts={describeWeekly(branch.hours).split(' · ')} /></p>
+                      <p>Приём биоматериала: <Segments parts={describeWeekly(branch.collection).split(' · ')} /></p>
+                      <p className="mt-1 text-slate-500"><Segments parts={branch.fees.map((fee) => `${fee.name} — ${formatRub(fee.price)}`)} /></p>
                       <div className="mt-2 flex gap-2">
                         <button type="button" disabled={cart.length === 0} onClick={() => setDialog(branch)} className="rounded-xl bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40">Записаться с корзиной</button>
                         <button type="button" onClick={() => {

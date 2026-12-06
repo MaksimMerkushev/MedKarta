@@ -21,7 +21,6 @@ import {
   Clock,
   Footprints,
   Heart,
-  HeartOff,
   Hospital,
   Loader2,
   MapPin,
@@ -3397,7 +3396,7 @@ export default function App() {
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-400'
                     }`}
                   >
-                    {primary.isFavorite ? <Heart size={14} fill="currentColor" /> : <HeartOff size={14} />}{' '}
+                    {primary.isFavorite ? <Heart size={14} fill="currentColor" /> : <Heart size={14} />}{' '}
                     {primary.isFavorite ? 'В избранном' : 'В избранное'}
                   </button>
                   <button
@@ -3586,7 +3585,7 @@ export default function App() {
             title={doc.isFavorite ? 'Убрать из избранного' : 'Добавить в избранное'}
             aria-label={doc.isFavorite ? 'Убрать из избранного' : 'Добавить в избранное'}
           >
-            {doc.isFavorite ? <Heart size={16} fill="currentColor" /> : <HeartOff size={16} />}
+            {doc.isFavorite ? <Heart size={16} fill="currentColor" /> : <Heart size={16} />}
           </button>
         </div>
 
@@ -3712,7 +3711,7 @@ export default function App() {
             className={`rounded-full border p-2 transition-all ${doc.isFavorite ? 'border-amber-200 bg-amber-50 text-amber-600 dark:border-amber-800 dark:bg-amber-900 dark:text-amber-300' : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-400'}`}
             title={doc.isFavorite ? 'Убрать из избранного' : 'Добавить в избранное'}
           >
-            {doc.isFavorite ? <Heart size={18} fill="currentColor" /> : <HeartOff size={18} />}
+            {doc.isFavorite ? <Heart size={18} fill="currentColor" /> : <Heart size={18} />}
           </button>
         </div>
 
@@ -3828,7 +3827,13 @@ export default function App() {
                       {day.isToday && <span className="ml-2 text-[10px] uppercase tracking-wider text-blue-600 dark:text-blue-400">сегодня</span>}
                     </th>
                     <td className={`px-3 py-1.5 text-right ${day.isDayOff ? 'text-slate-400 dark:text-slate-500' : 'text-slate-700 dark:text-slate-200'}`}>
-                      {day.value}
+                      {/* «10:00-13:30,14:00-18:00»: перенос только между интервалами, не на дефисе. */}
+                      {String(day.value).split(/,\s*(?=\d)/).map((part, index, parts) => (
+                        <Fragment key={`${index}:${part}`}>
+                          {index > 0 && ' '}
+                          <span className="whitespace-nowrap">{index < parts.length - 1 ? `${part},` : part}</span>
+                        </Fragment>
+                      ))}
                     </td>
                   </tr>
                 ))}
@@ -3997,7 +4002,7 @@ export default function App() {
             onClick={() => toggleFavorite(doc.id)}
             className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 font-semibold transition-all ${doc.isFavorite ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-900 dark:text-amber-200' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-400 dark:hover:bg-slate-600'}`}
           >
-            {doc.isFavorite ? <Heart size={16} fill="currentColor" /> : <HeartOff size={16} />}
+            {doc.isFavorite ? <Heart size={16} fill="currentColor" /> : <Heart size={16} />}
             {doc.isFavorite ? 'В избранном' : 'В избранное'}
           </button>
         </div>
@@ -4125,7 +4130,8 @@ export default function App() {
                   </div>
                 </div>
                 <div className="sidebar-header-icons flex shrink-0 items-center gap-1">
-                  {(account.user || account.features.available) && (
+                  {/* На телефоне кабинет — кнопкой над картой (всегда на экране): в шапке не дублируем, иначе не помещается название. */}
+                  {!isMobile && (account.user || account.features.available) && (
                     <button
                       type="button"
                       className="sidebar-icon-button relative"
