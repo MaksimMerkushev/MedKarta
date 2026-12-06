@@ -95,7 +95,7 @@ const OptionCard = ({ option, index, today, onBook, onFocus, onRoute, compact })
                   key={slot.id}
                   type="button"
                   onClick={() => onBook(option, slot)}
-                  className="rounded-lg border border-violet-200 px-1.5 py-0.5 text-[11px] font-semibold text-violet-700 transition-colors hover:bg-violet-50 dark:border-violet-700 dark:text-violet-200 dark:hover:bg-slate-700"
+                  className={`rounded-lg border border-violet-200 font-semibold text-violet-700 transition-colors hover:bg-violet-50 dark:border-violet-700 dark:text-violet-200 dark:hover:bg-slate-700 ${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2.5 py-1.5 text-[12.5px]'}`}
                   aria-label={`Записаться на ${formatDay(slot.day, today)}, ${slot.start}`}
                 >
                   {slot.day === option.nextSlot.day ? slot.start : `${formatDay(slot.day, today).replace(/^(\p{L}+),.*$/u, '$1')} ${slot.start}`}
@@ -103,11 +103,12 @@ const OptionCard = ({ option, index, today, onBook, onFocus, onRoute, compact })
               ))}
             </div>
           )}
-          <div className="mt-2 flex flex-wrap gap-1.5 whitespace-nowrap">
+          {/* На телефоне (не compact) — сеткой: «Записаться» во всю ширину, остальные пополам, кнопки под палец. */}
+          <div className={`mt-2 whitespace-nowrap ${compact ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-2 gap-1.5'}`}>
             <button
               type="button"
               onClick={() => onBook(option, option.nextSlot)}
-              className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-violet-700"
+              className={`inline-flex items-center gap-1 rounded-lg bg-violet-600 font-semibold text-white transition-colors hover:bg-violet-700 ${compact ? 'px-2.5 py-1 text-[11.5px]' : 'col-span-2 justify-center px-3 py-2 text-[13px]'}`}
               data-testid="demo-offer-book"
             >
               <CalendarCheck size={12} aria-hidden="true" /> Записаться
@@ -115,7 +116,7 @@ const OptionCard = ({ option, index, today, onBook, onFocus, onRoute, compact })
             <button
               type="button"
               onClick={() => onFocus?.(option)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:border-violet-300 hover:text-violet-700 dark:border-slate-600 dark:text-slate-300"
+              className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 font-semibold text-slate-600 transition-colors hover:border-violet-300 hover:text-violet-700 dark:border-slate-600 dark:text-slate-300 ${compact ? 'px-2 py-1 text-[11px]' : `justify-center px-2 py-2 text-[12.5px] ${onRoute ? '' : 'col-span-2'}`}`}
             >
               <MapPin size={12} aria-hidden="true" /> На карте
             </button>
@@ -123,7 +124,7 @@ const OptionCard = ({ option, index, today, onBook, onFocus, onRoute, compact })
               <button
                 type="button"
                 onClick={() => onRoute(option)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-600 dark:text-slate-300"
+                className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 font-semibold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-600 dark:text-slate-300 ${compact ? 'px-2 py-1 text-[11px]' : 'justify-center px-2 py-2 text-[12.5px]'}`}
                 data-testid="demo-offer-route"
               >
                 <Navigation size={12} aria-hidden="true" /> Маршрут

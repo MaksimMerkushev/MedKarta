@@ -356,14 +356,16 @@ export default function AIAssistant({
           className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-violet-50 to-white px-4 py-3 dark:border-slate-700 dark:from-slate-700 dark:to-slate-800"
           style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-100 text-violet-600 dark:bg-violet-900 dark:text-violet-300">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-600 dark:bg-violet-900 dark:text-violet-300">
               <Bot size={22} aria-hidden="true" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-[15px] font-bold text-slate-800 dark:text-white">AI-Помощник</div>
-              <div className="text-[11px] uppercase tracking-wider text-violet-600 dark:text-violet-400">
-                Подбор специалиста и маршрута
+              {/* В одну строку: с кнопкой «Новый разговор» длинный подзаголовок переносился и шапка росла. */}
+              <div className="truncate text-[11px] uppercase tracking-wide text-violet-600 dark:text-violet-400">
+                <span className="min-[380px]:hidden">Подбор специалиста</span>
+                <span className="hidden min-[380px]:inline">Подбор специалиста и маршрута</span>
               </div>
             </div>
           </div>
