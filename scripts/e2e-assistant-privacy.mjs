@@ -6,10 +6,11 @@
  * настоящем сервере и в настоящем браузере (Chromium). Ключей модели нет: наружу ничего
  * не уходит. Все данные в репликах вымышлены.
  *   — API: явные данные — красное (в ответе только границы, без текста); возможные —
- *     жёлтое; «без внешнего ИИ» — обычный ответ; обычные запросы не помечаются;
+ *     жёлтое вместе с ответом без внешнего ИИ; обычные запросы не помечаются;
  *   — браузер: предупреждение при первом открытии (поле закрыто до «Понятно», после
  *     перезагрузки не повторяется), красная плашка с подсветкой и текстом в поле,
- *     жёлтая плашка → «Ответить без внешнего ИИ», телефон 375 px, тёмная тема;
+ *     жёлтая плашка и ответ без внешнего ИИ (дальше разговор тоже без него), плашки
+ *     узкие и на всю ширину окна, телефон 375 px, тёмная тема;
  *   — персональные данные не попадают в журнал сервера.
  *
  *   node scripts/e2e-assistant-privacy.mjs [--shots каталог]
@@ -97,11 +98,11 @@ try {
     expect(!JSON.stringify(action).includes('89171234567') && !JSON.stringify(action).includes('Петров'), 'в ответе повторён текст');
   });
 
-  await step('2. API: возможные данные — жёлтое; «без внешнего ИИ» — обычный ответ', async () => {
+  await step('2. API: возможные данные — жёлтое и сразу ответ по жалобе (без внешнего ИИ)', async () => {
     const warn = await chat([{ role: 'user', content: YELLOW_TEXT }]);
     expect(warn.privacy?.level === 'warn', `уровень: ${warn.privacy?.level}`);
-    const local = await chat([{ role: 'user', content: YELLOW_TEXT, local: true }]);
-    expect(local.privacy === null && local.replyText.length > 20, `ответ: ${JSON.stringify(local.privacy)} ${local.replyText}`);
+    expect(/гастроэнтеролог|терапевт/iu.test(warn.replyText), `ответ: ${warn.replyText}`);
+    expect(!JSON.stringify(warn.privacy).includes('Гульнара'), 'в предупреждении повторён текст');
   });
 
   await step('3. API: обычные запросы не помечаются', async () => {
@@ -148,27 +149,54 @@ try {
     expect(red.includes('Иван Петров') && red.includes('89171234567'), `выделено красным: ${red}`);
     const value = await page.locator('[aria-label="AI-помощник МедКарты"] input:visible').first().inputValue();
     expect(value === RED_TEXT, `в поле: ${value}`);
+    const box = await page.locator('[data-testid=ai-privacy-card][data-level=block]:visible').boundingBox();
+    expect(box.height <= 72, `высота плашки ${box.height}`);
+    await page.waitForTimeout(400);
     await shot(assistantWindow(page), '02-red');
     await page.close();
   });
 
-  await step('6. Компьютер 1440 px: жёлтое → «Ответить без внешнего ИИ» → ответ и пометка разговора', async () => {
+  await step('6. Компьютер 1440 px: жёлтое — узкая плашка на всю ширину, ответ сразу, дальше без внешнего ИИ', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const bodies = [];
+    page.on('request', (request) => { if (request.url().endsWith('/api/chat')) bodies.push(request.postData() || ''); });
     await page.goto(BASE, { waitUntil: 'networkidle' });
     await openAssistant(page);
     await acceptAssistantNotice(page);
     await send(page, YELLOW_TEXT);
-    await page.locator('[data-testid=ai-privacy-card][data-level=warn]:visible').waitFor({ timeout: 15_000 });
+    const card = page.locator('[data-testid=ai-privacy-card][data-level=warn]:visible');
+    await card.waitFor({ timeout: 15_000 });
+    await page.waitForFunction(() => !document.querySelector('[data-testid="ai-typing"]'), null, { timeout: 20_000 });
     const yellow = await marks(page, 'warn');
     expect(yellow.includes('Гульнара') && yellow.includes('Газпроме'), `выделено жёлтым: ${yellow}`);
-    await page.waitForTimeout(400);
+    expect(await page.locator('[data-testid=ai-pii-local], [data-testid=ai-pii-edit]').count() === 0, 'остались кнопки выбора');
+    // Плашка узкая и на всю ширину ленты сообщений.
+    const box = await card.boundingBox();
+    const lane = await card.evaluate((node) => node.parentElement.getBoundingClientRect().width);
+    expect(box.width >= lane - 1, `ширина плашки ${box.width} из ${lane}`);
+    expect(box.height <= 72, `высота плашки ${box.height}`);
+    const text = await assistantWindow(page).innerText();
+    expect(/гастроэнтеролог|терапевт/iu.test(text.split('Не отправлено внешнему ИИ').pop()), 'нет ответа по жалобе после плашки');
+    await page.locator('[data-testid=ai-local-mode]:visible').waitFor({ timeout: 5_000 });
+    // Подбор загрузился, а окно осталось на реплике с подсветкой: плашка видна.
+    await page.locator('[aria-label="AI-помощник МедКарты"] section:visible').first().waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(1200);
+    const inView = await card.evaluate((node) => {
+      let scroller = node.parentElement;
+      while (scroller && !/(auto|scroll)/u.test(window.getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      const rect = node.getBoundingClientRect();
+      const frame = (scroller || document.documentElement).getBoundingClientRect();
+      return rect.top >= frame.top - 1 && rect.bottom <= frame.bottom + 1;
+    });
+    expect(inView, 'жёлтая плашка ушла за край окна');
     await shot(assistantWindow(page), '03-yellow');
-    await page.locator('[data-testid=ai-pii-local]:visible').click();
-    await page.locator('[data-testid=ai-local-mode]:visible').waitFor({ timeout: 10_000 });
+    // Следующая реплика уходит с пометкой local у прежней: разговор остаётся без внешнего ИИ.
+    await send(page, 'а завтра вечером можно?');
     await page.waitForFunction(() => !document.querySelector('[data-testid="ai-typing"]'), null, { timeout: 20_000 });
-    const bubbles = await page.locator('[aria-label="AI-помощник МедКарты"]').innerText();
-    expect(/Гастроэнтеролог|гастроэнтеролог|терапевт/u.test(bubbles.split('Ответить без внешнего ИИ').pop() || bubbles), 'нет ответа по жалобе');
-    await shot(assistantWindow(page), '04-local-answer');
+    const last = JSON.parse(bodies.at(-1) || '{}');
+    expect(last.messages?.length === 2 && last.messages.every((message) => message.local === true), `тело запроса: ${JSON.stringify(last.messages?.map((message) => message.local))}`);
+    await page.waitForTimeout(400);
+    await shot(assistantWindow(page), '04-yellow-followup');
     await page.close();
   });
 

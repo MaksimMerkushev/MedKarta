@@ -139,20 +139,31 @@ export default function AIAssistant({
   const [isLoading, setIsLoading] = useState(false);
   // Предупреждение о персональных данных при первом открытии: пока не «Понятно», поле закрыто.
   const [noticeSeen, setNoticeSeen] = useState(readPiiNoticeSeen);
-  // «Ответить без внешнего ИИ»: до нового разговора запросы идут только локально.
+  // После жёлтого предупреждения: до нового разговора запросы идут только локально.
   const [localMode, setLocalMode] = useState(false);
   // Счётчик отправок: на каждую значок «самолётика» улетает и возвращается.
   const [sent, setSent] = useState(0);
   const reduceMotion = useReducedMotion();
   const messagesEndRef = useRef(null);
+  // Последняя реплика с жёлтым предупреждением: после ответа окно стоит на ней, а не на подборе.
+  const warnAnchorRef = useRef(null);
   const inputRef = useRef(null);
   const abortRef = useRef(null);
 
   useEffect(() => {
     if (!messagesEndRef.current) return undefined;
+    const last = messages[messages.length - 1];
+    /*
+     * Ответ после жёлтого предупреждения — окно встаёт на реплику с подсветкой: видны она,
+     * плашка, ответ и начало подбора (подбор сам к себе не прокручивает, holdScroll).
+     * Красная плашка — целиком, после появления. Остальное — к концу переписки.
+     */
+    if (last?.afterWarn) {
+      const timer = setTimeout(() => warnAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 320);
+      return () => clearTimeout(timer);
+    }
     messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    // Плашка о персональных данных — целиком, после появления: её кнопки и есть следующий шаг.
-    if (messages[messages.length - 1]?.kind !== 'privacy') return undefined;
+    if (last?.kind !== 'privacy') return undefined;
     const timer = setTimeout(() => messagesEndRef.current?.scrollIntoView({ block: 'nearest' }), 320);
     return () => clearTimeout(timer);
   }, [messages, isLoading]);
@@ -225,7 +236,7 @@ export default function AIAssistant({
    * историю: иначе следующая реплика («а в пятницу?») снова спрашивает
    * «утра или вечера?» или возвращает снятое условие.
    */
-  const sendText = useCallback(async (text, { fromInput = false, local = false } = {}) => {
+  const sendText = useCallback(async (text, { fromInput = false } = {}) => {
     const userText = String(text || '').trim().slice(0, LIMITS.MAX_MESSAGE_CHARS);
     if (!userText || isLoading || !noticeSeen) {
       return;
@@ -234,7 +245,7 @@ export default function AIAssistant({
     if (fromInput) setInputValue('');
     setSent((count) => count + 1);
     const userId = bumpId(nextIdRef);
-    const nextMessages = [...messages, { id: userId, role: 'user', content: userText, ...(local || localMode ? { local: true } : {}) }];
+    const nextMessages = [...messages, { id: userId, role: 'user', content: userText, ...(localMode ? { local: true } : {}) }];
     setMessages(nextMessages);
     setIsLoading(true);
 
@@ -248,22 +259,29 @@ export default function AIAssistant({
       }
 
       const messageId = bumpId(nextIdRef);
-      if (result.privacy) {
-        /*
-         * Персональные данные: реплика помечается «не отправлена» (в историю не идёт),
-         * фрагменты подсвечиваются по границам от сервера — в той же строке, что
-         * видел сервер (пробелы схлопнуты так же), текст возвращается в поле ввода.
-         */
-        const shown = cleanText(userText, LIMITS.MAX_MESSAGE_CHARS) || userText;
+      /*
+       * Персональные данные: фрагменты подсвечиваются по границам от сервера — в той же
+       * строке, что видел сервер (пробелы схлопнуты так же).
+       *   красное — реплика «не отправлена» (в историю не идёт), текст возвращается в поле;
+       *   жёлтое  — ответ уже получен без внешнего ИИ; реплика помечается local, и разговор
+       *             дальше тоже идёт без него.
+       */
+      const shown = result.privacy ? cleanText(userText, LIMITS.MAX_MESSAGE_CHARS) || userText : userText;
+      const card = result.privacy ? { id: bumpId(nextIdRef), role: 'assistant', kind: 'privacy', privacy: result.privacy } : null;
+      if (result.privacy?.level === 'block') {
         setMessages((prev) => [
           ...prev.map((message) => (message.id === userId ? { ...message, content: shown, withheld: true, privacy: result.privacy } : message)),
-          { id: messageId, role: 'assistant', kind: 'privacy', privacy: result.privacy, forText: shown, content: result.replyText },
+          card,
         ]);
         setInputValue(userText);
         return;
       }
-      if (local) setLocalMode(true);
-      setMessages((prev) => [...prev, { id: messageId, role: 'assistant', content: result.replyText, quickReplies: result.quickReplies || null }]);
+      if (result.privacy) setLocalMode(true);
+      setMessages((prev) => [
+        ...(card ? prev.map((message) => (message.id === userId ? { ...message, content: shown, local: true, privacy: result.privacy } : message)) : prev),
+        ...(card ? [card] : []),
+        { id: messageId, role: 'assistant', content: result.replyText, quickReplies: result.quickReplies || null, ...(card ? { afterWarn: true } : {}) },
+      ]);
       onApplyTriage?.(result, { messageId });
     } catch (error) {
       if (controller.signal.aborted) {
@@ -280,20 +298,11 @@ export default function AIAssistant({
     }
   }, [isLoading, messages, onApplyTriage, onLoginRequired, noticeSeen, localMode]);
 
-  // Жёлтое предупреждение: «Исправить» — к полю ввода (текст уже там); «без внешнего ИИ» — тот же текст локально.
-  const handleEditWithheld = useCallback(() => inputRef.current?.focus(), []);
-  const handleLocalAnswer = useCallback((text) => {
-    setInputValue('');
-    setLocalMode(true);
-    sendText(text, { local: true });
-  }, [sendText]);
-
   const handleSend = useCallback(() => sendText(inputValue, { fromInput: true }), [sendText, inputValue]);
 
   const charCount = inputValue.length;
   const isNearLimit = charCount > LIMITS.MAX_MESSAGE_CHARS - 100;
 
-  const lastMessageId = messages[messages.length - 1]?.id;
   const renderMessages = (bubbleClass) => (!noticeSeen ? (
     <PiiFirstNotice onAccept={acceptNotice} compact={!isMobile} />
   ) : (
@@ -302,23 +311,12 @@ export default function AIAssistant({
       {shownMessages.map((msg) => (
         <Motion.div key={msg.id} {...(msg.role === 'user' ? USER_BUBBLE : ASSISTANT_BUBBLE)} style={{ transformOrigin: msg.role === 'user' ? 'bottom right' : 'top left' }}>
           {msg.kind === 'privacy' ? (
-            <div className="flex justify-start">
-              <div className="max-w-[92%]">
-                <PiiNoticeCard
-                  privacy={msg.privacy}
-                  active={msg.id === lastMessageId}
-                  disabled={isLoading}
-                  compact={!isMobile}
-                  onEdit={handleEditWithheld}
-                  onLocal={() => handleLocalAnswer(msg.forText)}
-                />
-              </div>
-            </div>
+            <PiiNoticeCard privacy={msg.privacy} compact={!isMobile} />
           ) : (
-          <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`} ref={msg.privacy?.level === 'warn' ? warnAnchorRef : undefined}>
             <div
               className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 ${bubbleClass} leading-relaxed shadow-sm ${
-                msg.withheld
+                msg.privacy
                   ? `rounded-tr-sm border border-dashed bg-white text-slate-800 dark:bg-slate-800 dark:text-slate-100 ${msg.privacy?.level === 'block' ? 'border-rose-300 dark:border-rose-500/60' : 'border-amber-300 dark:border-amber-400/60'}`
                   : msg.role === 'user'
                     ? 'bg-violet-600 text-white rounded-tr-sm'
@@ -326,7 +324,7 @@ export default function AIAssistant({
               }`}
               data-testid={msg.withheld ? 'ai-withheld-message' : undefined}
             >
-              {msg.withheld ? <PiiMarkedText text={msg.content} privacy={msg.privacy} /> : msg.content}
+              {msg.privacy ? <PiiMarkedText text={msg.content} privacy={msg.privacy} /> : msg.content}
             </div>
           </div>
           )}
@@ -354,6 +352,7 @@ export default function AIAssistant({
               refreshKey={bookingsRefresh}
               compact={!isMobile}
               autoScroll={msg.id === messages[messages.length - 1]?.id}
+              holdScroll={Boolean(msg.afterWarn)}
               onSelectPlan={onSelectPlan}
               onBook={onBookOption}
               onFocus={(option) => onFocusPick?.({ lat: option.clinic.lat, lng: option.clinic.lng })}
@@ -368,6 +367,7 @@ export default function AIAssistant({
               origin={bookingOrigin}
               compact={!isMobile}
               autoScroll={msg.id === messages[messages.length - 1]?.id}
+              holdScroll={Boolean(msg.afterWarn)}
             />
           )}
           {msg.role === 'assistant' && !bookings?.[msg.id] && picks?.[msg.id] && (
@@ -375,6 +375,7 @@ export default function AIAssistant({
               state={picks[msg.id]}
               compact={!isMobile}
               autoScroll={msg.id === messages[messages.length - 1]?.id}
+              holdScroll={Boolean(msg.afterWarn)}
               onFocus={onFocusPick}
               onRoute={onRoutePick}
               onShowAll={() => onShowAllPicks?.(msg.id)}

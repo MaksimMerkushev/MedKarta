@@ -4,8 +4,8 @@
  * Предупреждение о персональных данных в ассистенте МедКарты:
  *   PiiFirstNotice — при первом открытии: что не отправлять и почему, кнопка «Понятно»;
  *   PiiMarkedText  — реплика, остановленная проверкой, с выделенными фрагментами;
- *   PiiNoticeCard  — плашка под ней: красная (не отправлено) или жёлтая (не отправлено
- *                    внешнему ИИ, можно исправить или получить ответ без него).
+ *   PiiNoticeCard  — узкая плашка под ней: красная (не отправлено) или жёлтая (ответ
+ *                    получен без внешнего ИИ).
  * Границы фрагментов присылает сервер (backend/privacy/piiNotice.js) — текст остаётся
  * в браузере и в ответе сервера не повторяется.
  */
@@ -75,50 +75,29 @@ export function PiiMarkedText({ text, privacy }) {
 
 const labelsOf = (privacy) => [...new Set((privacy?.items || []).map((item) => PRIVACY_LABELS[item.label]).filter(Boolean))];
 
-export function PiiNoticeCard({ privacy, active, disabled, onEdit, onLocal, compact = false }) {
+/* Узкая плашка на всю ширину окна: значок, заголовок и одно предложение — без кнопок. */
+export function PiiNoticeCard({ privacy, compact = false }) {
   const block = privacy.level === 'block';
   const labels = labelsOf(privacy);
-  const size = compact ? 'text-[12.5px]' : 'text-[13px]';
+  const listed = labels.length ? `: ${labels.join(', ')}` : '';
   return (
     <div
-      className={`rounded-2xl border px-3.5 py-3 ${size} ${block
+      className={`flex w-full items-start gap-2 rounded-xl border px-3 py-2 leading-snug ${compact ? 'text-[12.5px]' : 'text-[13px]'} ${block
         ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-100'
         : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-50'}`}
       role="alert"
       data-testid="ai-privacy-card"
       data-level={privacy.level}
     >
-      <div className="flex items-center gap-2 font-semibold">
-        {block ? <ShieldAlert size={16} aria-hidden="true" /> : <AlertTriangle size={16} aria-hidden="true" />}
-        {block ? 'Сообщение не отправлено' : 'Не отправлено внешнему ИИ'}
-      </div>
-      <p className="mt-1 leading-snug">
+      {block
+        ? <ShieldAlert size={15} className="mt-px shrink-0" aria-hidden="true" />
+        : <AlertTriangle size={15} className="mt-px shrink-0" aria-hidden="true" />}
+      <p>
+        <strong className="font-semibold">{block ? 'Сообщение не отправлено.' : 'Не отправлено внешнему ИИ.'}</strong>{' '}
         {block
-          ? <>В нём есть персональные данные — они выделены красным{labels.length ? `: ${labels.join(', ')}` : ''}. Уберите их и отправьте ещё раз — текст уже в поле ввода.</>
-          : <>Похоже, здесь могут быть персональные данные — они выделены жёлтым{labels.length ? `: ${labels.join(', ')}` : ''}. Исправьте запрос или получите ответ без внешнего ИИ: он проще и без уточняющих вопросов.</>}
+          ? `Уберите выделенное красным${listed} — текст уже в поле ввода.`
+          : `Возможно, здесь персональные данные — они выделены жёлтым${listed}.`}
       </p>
-      {!block && active && (
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={onEdit}
-            disabled={disabled}
-            className="rounded-full border border-amber-300 bg-white px-3 py-1.5 font-medium text-amber-900 shadow-sm transition-colors hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-50 dark:border-amber-400/50 dark:bg-slate-800 dark:text-amber-100 dark:hover:bg-slate-700"
-            data-testid="ai-pii-edit"
-          >
-            Исправить
-          </button>
-          <button
-            type="button"
-            onClick={onLocal}
-            disabled={disabled}
-            className="rounded-full bg-amber-500 px-3 py-1.5 font-semibold text-white shadow-sm transition-colors hover:bg-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-50"
-            data-testid="ai-pii-local"
-          >
-            Ответить без внешнего ИИ
-          </button>
-        </div>
-      )}
     </div>
   );
 }
