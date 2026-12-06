@@ -2,14 +2,14 @@
  * © 2026 МедКарта Казань. Все права защищены.
  *
  * Предупреждение о персональных данных в реплике ассистенту (privacy/piiNotice.js):
- * явные данные — красное, возможные — жёлтое, обычные запросы — ничего. Главное —
+ * явные данные — красное, возможные — жёлтое (вырезаются), обычные запросы — ничего. Главное —
  * без ложных срабатываний: лекарства, эпонимы, врачи из справочника, улицы для
  * поиска, даты записи и анализы не помечаются.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { checkUserMessage, PII_LEVEL } from '../backend/privacy/piiNotice.js';
+import { checkUserMessage, PII_LEVEL, redactPii } from '../backend/privacy/piiNotice.js';
 import { validateChatMessages } from '../shared/contract.js';
 import { makeGateway, makeTestPipeline } from './helpers.js';
 
@@ -126,15 +126,22 @@ describe('Предупреждение о ПДн: границы и ответ',
   });
 });
 
-describe('Контракт: признак «без внешнего ИИ» у реплики пользователя', () => {
-  it('local: true сохраняется только у реплики пользователя и только как true', () => {
+describe('Вырезание выделенного', () => {
+  it('каждый фрагмент — «(скрыто)», остальное без изменений', () => {
+    const text = 'меня зовут Гульнара, работаю в Газпроме, болит живот';
+    assert.equal(redactPii(text, check(text).items), 'меня зовут (скрыто), работаю в (скрыто), болит живот');
+  });
+});
+
+describe('Контракт: режима «только локально» нет', () => {
+  it('признак local у реплики отбрасывается', () => {
     const messages = validateChatMessages([
       { role: 'user', content: 'болит горло', local: true },
       { role: 'assistant', content: 'К терапевту', local: true },
-      { role: 'user', content: 'а завтра?', local: 'yes' },
+      { role: 'user', content: 'а завтра?', local: true },
     ]);
     assert.deepEqual(messages, [
-      { role: 'user', content: 'болит горло', local: true },
+      { role: 'user', content: 'болит горло' },
       { role: 'assistant', content: 'К терапевту' },
       { role: 'user', content: 'а завтра?' },
     ]);
@@ -169,37 +176,37 @@ describe('Конвейер: предупреждение о ПДн до любо
     assert.ok(!JSON.stringify(action).includes('Петров'));
   });
 
-  it('возможные данные — жёлтое: ответ есть, но без внешней модели, в предупреждении только границы', async () => {
-    const { pipeline, sent, triageCalls } = setup();
-    const text = 'меня зовут Гульнара, болит живот';
+  it('возможные данные — жёлтое: выделенное вырезано, остальное уходит внешней модели как обычно', async () => {
+    const { pipeline, triageCalls } = setup();
+    const text = 'меня зовут Гульнара, работаю в Газпроме, болит живот';
     const { action } = await pipeline.handle({ messages: [user(text)], takeExternalBudget: () => true });
     assert.equal(action.privacy.level, 'warn');
     assert.ok(action.privacy.items.some((item) => text.slice(item.start, item.end) === 'Гульнара'));
     assert.ok(action.replyText.length > 0 && !/персональные данные/u.test(action.replyText), action.replyText);
-    assert.equal(sent.length, 0);
-    assert.equal(triageCalls.length, 0);
+    assert.ok(triageCalls.length > 0, 'внешняя модель не вызвана');
+    const outbound = JSON.stringify(triageCalls);
+    assert.ok(outbound.includes('(скрыто)') && !outbound.includes('Гульнара') && !outbound.includes('Газпром'), outbound);
     assert.ok(!JSON.stringify(action.privacy).includes('Гульнара'));
   });
 
-  it('та же жалоба без имени уходит к внешней модели — значит, выше её остановило именно предупреждение', async () => {
-    const { pipeline, triageCalls } = setup();
-    const { action } = await pipeline.handle({ messages: [user('болит живот')], takeExternalBudget: () => true });
+  it('следующая реплика: внешняя модель работает, выделенное вырезано и из истории', async () => {
+    const { pipeline, sent, triageCalls } = setup();
+    const { action } = await pipeline.handle({ messages: [user('меня зовут Гульнара, работаю в Газпроме, болит живот'), user('а завтра вечером можно?')], takeExternalBudget: () => true });
     assert.equal(action.privacy, null);
+    assert.ok(triageCalls.length + sent.length > 0, 'внешняя модель не вызвана');
+    const outbound = JSON.stringify([triageCalls, sent]);
+    assert.ok(!outbound.includes('Гульнара') && !outbound.includes('Газпром'), outbound);
+  });
+
+  it('признак local ничего не выключает: внешняя модель вызывается', async () => {
+    const { pipeline, triageCalls } = setup();
+    await pipeline.handle({ messages: [user('болит живот', { local: true })], takeExternalBudget: () => true });
     assert.ok(triageCalls.length > 0);
   });
 
-  it('после жёлтого (реплика с local) разговор без внешней модели и для обычных реплик', async () => {
-    const { pipeline, sent, triageCalls } = setup();
-    const { action } = await pipeline.handle({ messages: [user('меня зовут Гульнара', { local: true }), user('болит живот')], takeExternalBudget: () => true });
-    assert.equal(action.privacy, null);
-    assert.ok(action.replyText.length > 0);
-    assert.equal(sent.length, 0);
-    assert.equal(triageCalls.length, 0);
-  });
-
-  it('в разговоре без внешнего ИИ красное всё равно останавливает запрос', async () => {
+  it('красное в середине разговора останавливает запрос', async () => {
     const { pipeline } = setup();
-    const { action } = await pipeline.handle({ messages: [user('болит живот', { local: true }), user('телефон 89171234567')] });
+    const { action } = await pipeline.handle({ messages: [user('болит живот'), user('телефон 89171234567')] });
     assert.equal(action.privacy.level, 'block');
   });
 

@@ -250,7 +250,7 @@ export const PRIVACY_LABELS = Object.freeze({
   coordinates: 'координаты',
   detail: 'приметная подробность о человеке',
   encoded: 'закодированный текст',
-});;
+});
 
 const PRIVACY_LEVELS = ['block', 'warn'];
 /**
@@ -306,8 +306,7 @@ export const validateChatMessages = (value) => {
     const role = item.role === 'user' ? 'user' : 'assistant';
     const content = cleanText(item.content, LIMITS.MAX_MESSAGE_CHARS);
     if (content) {
-      // «Ответить без внешнего ИИ» (предупреждение о ПДн): разговор дальше идёт только локально.
-      messages.push(role === 'user' && item.local === true ? { role, content, local: true } : { role, content });
+      messages.push({ role, content });
     }
   }
 

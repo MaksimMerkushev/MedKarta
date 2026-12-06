@@ -20,7 +20,7 @@ import { createExternalTriage, MAX_CLARIFY_ROUNDS, validateTriage } from './plan
 import { createNerClient, nerConfigFromEnv } from './privacy/nerClient.js';
 import { createNerLayer } from './privacy/nerLayer.js';
 import { normalizeUserText } from './privacy/inputNormalize.js';
-import { checkUserMessage, PII_LEVEL } from './privacy/piiNotice.js';
+import { checkUserMessage, PII_LEVEL, redactPii } from './privacy/piiNotice.js';
 import { createProxyFetch, parseProxyUrl } from './planner/proxyFetch.js';
 import { validatePlan } from './planner/validator.js';
 import { planLocally } from './planner/localPlanner.js';
@@ -123,7 +123,7 @@ export const createPipeline = ({
   booking = { enabled: false, now: () => Date.now() },
   /*
    * Предупреждение о персональных данных (privacy/piiNotice.js): явные данные —
-   * запрос не обрабатывается, возможные — ответ без внешней модели и предупреждение.
+   * запрос не обрабатывается, возможные — вырезаются, остальное обрабатывается как обычно.
    * Включено на сервере (buildDefaultPipeline); в тестах шлюза — выключено, чтобы
    * они по-прежнему проверяли маскировку.
    */
@@ -144,13 +144,6 @@ export const createPipeline = ({
   let warnedNotConfigured = false;
 
   /** Токены модели — для раздела «Статистика»: только число, по суткам. */
-  // Предупреждение о ПДн — по последней реплике пользователя в том виде, что прислал браузер.
-  const piiNoticeFor = (messages) => {
-    const last = [...(Array.isArray(messages) ? messages : [])].reverse().find((message) => message?.role === 'user' && typeof message.content === 'string');
-    const notice = last ? checkUserMessage(last.content, { inspectTurn: gateway.inspectTurn }) : null;
-    return notice && notice.level !== PII_LEVEL.NONE ? notice : null;
-  };
-
   const countTokens = (completion) => {
     for (const [kind, value] of [['prompt', completion.usage?.promptTokens], ['completion', completion.usage?.completionTokens]]) {
       if (Number.isFinite(value) && value > 0) metrics.increment('planner.tokens', { kind }, value);
@@ -258,9 +251,6 @@ export const createPipeline = ({
       probe = null,
     }) {
       const started = Date.now();
-      // Реплика с пометкой local (после жёлтого предупреждения) — весь разговор без внешнего ИИ.
-      const localOnly = Array.isArray(messages) && messages.some((message) => message?.role === 'user' && message.local === true);
-      if (localOnly) takeExternalBudget = () => false;
       // Вход — к виду, в котором правила видят то же, что человек (privacy/inputNormalize.js):
       // невидимые символы, двойники букв, разметка и латинская раскладка не обходят шлюз.
       messages = (Array.isArray(messages) ? messages : []).map((message) => (message && typeof message.content === 'string' ? { ...message, content: normalizeUserText(message.content) } : message));
@@ -614,30 +604,34 @@ export const createPipeline = ({
 
   return Object.freeze({
     /*
-     * Персональные данные в последней реплике — до любой обработки, по той строке,
-     * что прислал браузер (границы фрагментов совпадут с его подсветкой).
-     * Явные (красное) — запрос не обрабатывается. Возможные (жёлтое) — ответ без
-     * внешнего ИИ и предупреждение с подсветкой; браузер помечает такую реплику local,
-     * и разговор дальше тоже идёт только локально.
+     * Персональные данные — до любой обработки, по той строке, что прислал браузер
+     * (границы фрагментов совпадут с его подсветкой). Явные в последней реплике
+     * (красное) — запрос не обрабатывается. Возможные (жёлтое) — вырезаются, и запрос
+     * идёт дальше как обычно, с внешней моделью; в ответе — границы для подсветки.
+     * Выделенное вырезается и из прошлых реплик: браузер присылает историю целиком.
      */
     async handle(params) {
-      const notice = piiNotice ? piiNoticeFor(params?.messages) : null;
-      if (notice) {
-        metrics.increment('privacy.notice', { level: notice.level });
-        logger.event('privacy.notice', { level: notice.level, kinds: [...new Set(notice.items.map((item) => item.label))] });
-      }
-      const privacy = notice ? { level: notice.level, items: notice.items, length: notice.length } : null;
-      if (notice?.level === PII_LEVEL.BLOCK) {
+      if (!piiNotice || !Array.isArray(params?.messages)) return turn.handle(params);
+      const lastUser = params.messages.findLastIndex((message) => message?.role === 'user' && typeof message.content === 'string');
+      let notice = null;
+      const messages = params.messages.map((message, index) => {
+        if (message?.role !== 'user' || typeof message.content !== 'string') return message;
+        const found = checkUserMessage(message.content, { inspectTurn: gateway.inspectTurn });
+        if (index === lastUser && found.level !== PII_LEVEL.NONE) notice = found;
+        return found.items.length > 0 ? { ...message, content: redactPii(message.content, found.items) } : message;
+      });
+      if (!notice) return turn.handle({ ...params, messages });
+      metrics.increment('privacy.notice', { level: notice.level });
+      logger.event('privacy.notice', { level: notice.level, kinds: [...new Set(notice.items.map((item) => item.label))] });
+      const privacy = sanitizePrivacyNotice({ level: notice.level, items: notice.items, length: notice.length });
+      if (notice.level === PII_LEVEL.BLOCK) {
         return {
           action: sanitizeAiAction({ replyText: PII_BLOCK_REPLY, privacy }),
           diagnostics: { decision: 'privacy_notice', planSource: 'none', stops: 0, cpuMs: 0 },
         };
       }
-      if (notice?.level === PII_LEVEL.WARN) {
-        const result = await turn.handle({ ...params, takeExternalBudget: () => false });
-        return { ...result, action: { ...result.action, privacy: sanitizePrivacyNotice(privacy) } };
-      }
-      return turn.handle(params);
+      const result = await turn.handle({ ...params, messages });
+      return { ...result, action: { ...result.action, privacy } };
     },
   });
 };

@@ -10,9 +10,9 @@
  *     отправляет снова.
  *   warn (жёлтое) — возможно персональные данные: одно имя, место работы или
  *     учёбы, адрес с номером дома, ссылка, приметная подробность о человеке,
- *     старая дата, похожая на дату рождения, необычная запись. Во внешнюю
- *     модель такой запрос не уходит; человек исправляет его или просит ответ
- *     без внешнего ИИ.
+ *     старая дата, похожая на дату рождения, необычная запись. Выделенное
+ *     вырезается (redactPii), остальное обрабатывается как обычно — с внешней
+ *     моделью; человек видит, что именно не отправлено.
  *
  * Что не помечается: врачи и клиники из справочника, улицы без номера дома
  * (место для поиска), лекарства, анализы, эпонимы, родство, даты и время записи.
@@ -179,4 +179,15 @@ export const checkUserMessage = (content, { inspectTurn, nowYear = new Date().ge
     ? PII_LEVEL.BLOCK
     : merged.length > 0 ? PII_LEVEL.WARN : PII_LEVEL.NONE;
   return { level, items: merged, length: text.length };
+};
+
+export const PII_PLACEHOLDER = '(скрыто)';
+
+/** Реплика без выделенных фрагментов: вместо каждого — «(скрыто)». */
+export const redactPii = (content, items) => {
+  let text = String(content ?? '');
+  for (const item of [...items].sort((a, b) => b.start - a.start)) {
+    text = `${text.slice(0, item.start)}${PII_PLACEHOLDER}${text.slice(item.end)}`;
+  }
+  return text;
 };
