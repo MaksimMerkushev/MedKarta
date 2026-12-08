@@ -20,6 +20,7 @@ import { createExternalTriage, MAX_CLARIFY_ROUNDS, validateTriage } from './plan
 import { createNerClient, nerConfigFromEnv } from './privacy/nerClient.js';
 import { createNerLayer } from './privacy/nerLayer.js';
 import { normalizeUserText } from './privacy/inputNormalize.js';
+import { checkUserMessage, PII_LEVEL, redactPii } from './privacy/piiNotice.js';
 import { createProxyFetch, parseProxyUrl } from './planner/proxyFetch.js';
 import { validatePlan } from './planner/validator.js';
 import { planLocally } from './planner/localPlanner.js';
@@ -31,9 +32,13 @@ import { buildEmergencyAction, buildUiAction } from './executor/resultBuilder.js
 import { bookingModeFromEnv, bookingReplyText, buildBookingRequest, summarizeBooking } from './demo/chatBridge.js';
 import { UNKNOWN_SPECIALTIES } from './privacy/unknownSpecialties.js';
 
+/* Ответы на предупреждение о персональных данных: интерфейс показывает их плашкой с подсветкой. */
+const PII_BLOCK_REPLY = 'Сообщение не обработано: в нём есть персональные данные — они выделены красным. Уберите их и отправьте ещё раз. Чтобы подобрать врача, достаточно описать жалобу и удобное время.';
+
 /* Реплика целиком — благодарность или «понятно», без нового запроса. */
 const THANKS_ONLY = /^(?:(?:ок|окей|хорошо|понятно|ясно|отлично|супер|класс|ага|угу)[\s,!.)]*)*(?:спасибо|спс|благодарю|thanks|спасибки)(?:\s+(?:большое|огромное|вам|за\s+помощь))*[\s,!.)🙏😊👍]*$|^(?:понятно|ясно|хорошо|ок|окей)[\s,!.]*$/u;
 import { SPECIALTY_CANON } from '../shared/specialties.js';
+import { sanitizeAiAction, sanitizePrivacyNotice } from '../shared/contract.js';
 import { getDemoCatalog } from './demo/catalog.js';
 import { demoNow } from './demo/time.js';
 import { publicClinicsHidden } from './demo/flags.js';
@@ -116,6 +121,13 @@ export const createPipeline = ({
    * /api/demo/search. now — «текущее» время демо (DEMO_NOW в тестах).
    */
   booking = { enabled: false, now: () => Date.now() },
+  /*
+   * Предупреждение о персональных данных (privacy/piiNotice.js): явные данные —
+   * запрос не обрабатывается, возможные — вырезаются, остальное обрабатывается как обычно.
+   * Включено на сервере (buildDefaultPipeline); в тестах шлюза — выключено, чтобы
+   * они по-прежнему проверяли маскировку.
+   */
+  piiNotice = false,
 }) => {
   const resolver = createEntityResolver(catalog);
   const allowedServices = new Map(
@@ -220,7 +232,8 @@ export const createPipeline = ({
     }
   };
 
-  return Object.freeze({
+  // Обработка реплики; снаружи — только через handle с предупреждением о ПДн.
+  const turn = Object.freeze({
     /**
      * @param {object} params
      * @param {Array<{role: string, content: string}>} params.messages
@@ -588,6 +601,39 @@ export const createPipeline = ({
       };
     },
   });
+
+  return Object.freeze({
+    /*
+     * Персональные данные — до любой обработки, по той строке, что прислал браузер
+     * (границы фрагментов совпадут с его подсветкой). Явные в последней реплике
+     * (красное) — запрос не обрабатывается. Возможные (жёлтое) — вырезаются, и запрос
+     * идёт дальше как обычно, с внешней моделью; в ответе — границы для подсветки.
+     * Выделенное вырезается и из прошлых реплик: браузер присылает историю целиком.
+     */
+    async handle(params) {
+      if (!piiNotice || !Array.isArray(params?.messages)) return turn.handle(params);
+      const lastUser = params.messages.findLastIndex((message) => message?.role === 'user' && typeof message.content === 'string');
+      let notice = null;
+      const messages = params.messages.map((message, index) => {
+        if (message?.role !== 'user' || typeof message.content !== 'string') return message;
+        const found = checkUserMessage(message.content, { inspectTurn: gateway.inspectTurn });
+        if (index === lastUser && found.level !== PII_LEVEL.NONE) notice = found;
+        return found.items.length > 0 ? { ...message, content: redactPii(message.content, found.items) } : message;
+      });
+      if (!notice) return turn.handle({ ...params, messages });
+      metrics.increment('privacy.notice', { level: notice.level });
+      logger.event('privacy.notice', { level: notice.level, kinds: [...new Set(notice.items.map((item) => item.label))] });
+      const privacy = sanitizePrivacyNotice({ level: notice.level, items: notice.items, length: notice.length });
+      if (notice.level === PII_LEVEL.BLOCK) {
+        return {
+          action: sanitizeAiAction({ replyText: PII_BLOCK_REPLY, privacy }),
+          diagnostics: { decision: 'privacy_notice', planSource: 'none', stops: 0, cpuMs: 0 },
+        };
+      }
+      const result = await turn.handle({ ...params, messages });
+      return { ...result, action: { ...result.action, privacy } };
+    },
+  });
 };
 
 /*
@@ -837,6 +883,7 @@ const buildDefaultPipeline = async () => {
     routing: await createRoutingProviderFromEnv(),
     booking: { enabled: bookingModeFromEnv(), publicHidden: publicClinicsHidden(), now: () => demoNow() },
     labs,
+    piiNotice: process.env.ASSISTANT_PII_NOTICE !== 'off',
   });
 };
 

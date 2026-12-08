@@ -6,7 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion as Motion, useReducedMotion } from 'motion/react';
 import { Bot, X, Send, RotateCcw } from 'lucide-react';
 import { analyzeSymptoms } from './services/ai';
-import { LIMITS } from '@shared/contract.js';
+import { cleanText, LIMITS } from '@shared/contract.js';
+import { PiiFirstNotice, PiiMarkedText, PiiNoticeCard } from './PiiNotice';
+import { readPiiNoticeSeen, rememberPiiNoticeSeen } from './piiNoticeState';
 import TopPicks from './TopPicks';
 import DemoOffers from './DemoOffers';
 import LabOffers from './labs/LabOffers';
@@ -92,13 +94,13 @@ const friendlyError = (error) => {
 
 /**
  * Что происходит с запросом (152-ФЗ): не сохраняется и не связывается с
- * аккаунтом; жалоба уходит внешней модели без ФИО, телефонов и адресов —
- * только чтобы подобрать врача (internal-docs/privacy/04-health-data.md).
+ * аккаунтом; для подбора врача часть запроса уходит внешней модели — поэтому
+ * персональные данные в нём не нужны (internal-docs/privacy/04-health-data.md).
  */
 function PrivacyNote({ className = '' }) {
   return (
     <p className={`leading-snug text-slate-400 dark:text-slate-500 ${className}`} data-testid="ai-privacy-note">
-      Запросы не сохраняются и не связываются с аккаунтом. Чтобы подобрать врача, жалоба без ФИО и контактов передаётся внешнему ИИ. Не указывайте ФИО и номера документов.{' '}
+      <strong className="font-semibold text-slate-500 dark:text-slate-400">Не отправляйте персональные данные:</strong> ФИО, телефон, адрес, номера документов. Запросы не сохраняются и не связываются с аккаунтом; для подбора врача часть запроса обрабатывает внешний ИИ.{' '}
       <a href="/legal/privacy" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-slate-600 dark:hover:text-slate-300">Подробнее</a>
     </p>
   );
@@ -135,24 +137,45 @@ export default function AIAssistant({
   const nextIdRef = useRef(1);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  // Предупреждение о персональных данных при первом открытии: пока не «Понятно», поле закрыто.
+  const [noticeSeen, setNoticeSeen] = useState(readPiiNoticeSeen);
   // Счётчик отправок: на каждую значок «самолётика» улетает и возвращается.
   const [sent, setSent] = useState(0);
   const reduceMotion = useReducedMotion();
   const messagesEndRef = useRef(null);
+  // Последняя реплика с жёлтым предупреждением: после ответа окно стоит на ней, а не на подборе.
+  const warnAnchorRef = useRef(null);
   const inputRef = useRef(null);
   const abortRef = useRef(null);
 
   useEffect(() => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!messagesEndRef.current) return undefined;
+    const last = messages[messages.length - 1];
+    /*
+     * Ответ после жёлтого предупреждения — окно встаёт на реплику с подсветкой: видны она,
+     * плашка, ответ и начало подбора (подбор сам к себе не прокручивает, holdScroll).
+     * Красная плашка — целиком, после появления. Остальное — к концу переписки.
+     */
+    if (last?.afterWarn) {
+      const timer = setTimeout(() => warnAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 320);
+      return () => clearTimeout(timer);
     }
+    messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (last?.kind !== 'privacy') return undefined;
+    const timer = setTimeout(() => messagesEndRef.current?.scrollIntoView({ block: 'nearest' }), 320);
+    return () => clearTimeout(timer);
   }, [messages, isLoading]);
 
   useEffect(() => {
-    if (isOpen && !isMobile && inputRef.current) {
+    if (isOpen && !isMobile && noticeSeen && inputRef.current) {
       inputRef.current.focus();
     }
-  }, [isOpen, isMobile]);
+  }, [isOpen, isMobile, noticeSeen]);
+
+  const acceptNotice = useCallback(() => {
+    rememberPiiNoticeSeen();
+    setNoticeSeen(true);
+  }, []);
 
   // На время запроса поле отключено и фокус уходит на <body>; после ответа возвращаем его.
   const wasLoadingRef = useRef(false);
@@ -212,13 +235,14 @@ export default function AIAssistant({
    */
   const sendText = useCallback(async (text, { fromInput = false } = {}) => {
     const userText = String(text || '').trim().slice(0, LIMITS.MAX_MESSAGE_CHARS);
-    if (!userText || isLoading) {
+    if (!userText || isLoading || !noticeSeen) {
       return;
     }
 
     if (fromInput) setInputValue('');
     setSent((count) => count + 1);
-    const nextMessages = [...messages, { id: bumpId(nextIdRef), role: 'user', content: userText }];
+    const userId = bumpId(nextIdRef);
+    const nextMessages = [...messages, { id: userId, role: 'user', content: userText }];
     setMessages(nextMessages);
     setIsLoading(true);
 
@@ -232,7 +256,28 @@ export default function AIAssistant({
       }
 
       const messageId = bumpId(nextIdRef);
-      setMessages((prev) => [...prev, { id: messageId, role: 'assistant', content: result.replyText, quickReplies: result.quickReplies || null }]);
+      /*
+       * Персональные данные: фрагменты подсвечиваются по границам от сервера — в той же
+       * строке, что видел сервер (пробелы схлопнуты так же).
+       *   красное — реплика «не отправлена» (в историю не идёт), текст возвращается в поле;
+       *   жёлтое  — выделенное сервер вырезал (и вырезает из истории в следующих запросах),
+       *             остальное обработано как обычно; ответ — ниже плашки.
+       */
+      const shown = result.privacy ? cleanText(userText, LIMITS.MAX_MESSAGE_CHARS) || userText : userText;
+      const card = result.privacy ? { id: bumpId(nextIdRef), role: 'assistant', kind: 'privacy', privacy: result.privacy } : null;
+      if (result.privacy?.level === 'block') {
+        setMessages((prev) => [
+          ...prev.map((message) => (message.id === userId ? { ...message, content: shown, withheld: true, privacy: result.privacy } : message)),
+          card,
+        ]);
+        setInputValue(userText);
+        return;
+      }
+      setMessages((prev) => [
+        ...(card ? prev.map((message) => (message.id === userId ? { ...message, content: shown, privacy: result.privacy } : message)) : prev),
+        ...(card ? [card] : []),
+        { id: messageId, role: 'assistant', content: result.replyText, quickReplies: result.quickReplies || null, ...(card ? { afterWarn: true } : {}) },
+      ]);
       onApplyTriage?.(result, { messageId });
     } catch (error) {
       if (controller.signal.aborted) {
@@ -247,29 +292,38 @@ export default function AIAssistant({
         setIsLoading(false);
       }
     }
-  }, [isLoading, messages, onApplyTriage, onLoginRequired]);
+  }, [isLoading, messages, onApplyTriage, onLoginRequired, noticeSeen]);
 
   const handleSend = useCallback(() => sendText(inputValue, { fromInput: true }), [sendText, inputValue]);
 
   const charCount = inputValue.length;
   const isNearLimit = charCount > LIMITS.MAX_MESSAGE_CHARS - 100;
 
-  const renderMessages = (bubbleClass) => (
+  const renderMessages = (bubbleClass) => (!noticeSeen ? (
+    <PiiFirstNotice onAccept={acceptNotice} compact={!isMobile} />
+  ) : (
     <div className="space-y-4">
       <AnimatePresence initial={false}>
       {shownMessages.map((msg) => (
         <Motion.div key={msg.id} {...(msg.role === 'user' ? USER_BUBBLE : ASSISTANT_BUBBLE)} style={{ transformOrigin: msg.role === 'user' ? 'bottom right' : 'top left' }}>
-          <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          {msg.kind === 'privacy' ? (
+            <PiiNoticeCard privacy={msg.privacy} compact={!isMobile} />
+          ) : (
+          <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`} ref={msg.privacy?.level === 'warn' ? warnAnchorRef : undefined}>
             <div
               className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 ${bubbleClass} leading-relaxed shadow-sm ${
-                msg.role === 'user'
-                  ? 'bg-violet-600 text-white rounded-tr-sm'
-                  : 'bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-sm dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200'
+                msg.privacy
+                  ? `rounded-tr-sm border border-dashed bg-white text-slate-800 dark:bg-slate-800 dark:text-slate-100 ${msg.privacy?.level === 'block' ? 'border-rose-300 dark:border-rose-500/60' : 'border-amber-300 dark:border-amber-400/60'}`
+                  : msg.role === 'user'
+                    ? 'bg-violet-600 text-white rounded-tr-sm'
+                    : 'bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-sm dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200'
               }`}
+              data-testid={msg.withheld ? 'ai-withheld-message' : undefined}
             >
-              {msg.content}
+              {msg.privacy ? <PiiMarkedText text={msg.content} privacy={msg.privacy} /> : msg.content}
             </div>
           </div>
+          )}
           {/* Ответы на уточняющий вопрос — кнопками, только под последней репликой. */}
           {msg.role === 'assistant' && msg.quickReplies?.length > 0 && msg.id === messages[messages.length - 1]?.id && (
             <div className="mt-2 flex flex-wrap gap-2 pl-1" role="group" aria-label="Варианты ответа">
@@ -294,6 +348,7 @@ export default function AIAssistant({
               refreshKey={bookingsRefresh}
               compact={!isMobile}
               autoScroll={msg.id === messages[messages.length - 1]?.id}
+              holdScroll={Boolean(msg.afterWarn)}
               onSelectPlan={onSelectPlan}
               onBook={onBookOption}
               onFocus={(option) => onFocusPick?.({ lat: option.clinic.lat, lng: option.clinic.lng })}
@@ -308,6 +363,7 @@ export default function AIAssistant({
               origin={bookingOrigin}
               compact={!isMobile}
               autoScroll={msg.id === messages[messages.length - 1]?.id}
+              holdScroll={Boolean(msg.afterWarn)}
             />
           )}
           {msg.role === 'assistant' && !bookings?.[msg.id] && picks?.[msg.id] && (
@@ -315,6 +371,7 @@ export default function AIAssistant({
               state={picks[msg.id]}
               compact={!isMobile}
               autoScroll={msg.id === messages[messages.length - 1]?.id}
+              holdScroll={Boolean(msg.afterWarn)}
               onFocus={onFocusPick}
               onRoute={onRoutePick}
               onShowAll={() => onShowAllPicks?.(msg.id)}
@@ -326,7 +383,7 @@ export default function AIAssistant({
       </AnimatePresence>
       <div ref={messagesEndRef} />
     </div>
-  );
+  ));
 
   /* Кнопка отправки: нажатие сжимает её, «самолётик» улетает вверх-вправо и возвращается. */
   const sendIcon = (size) => (
@@ -417,14 +474,14 @@ export default function AIAssistant({
                   handleSend();
                 }
               }}
-              placeholder="Опишите симптомы..."
-              disabled={isLoading}
+              placeholder={noticeSeen ? 'Опишите симптомы...' : 'Сначала прочитайте предупреждение'}
+              disabled={isLoading || !noticeSeen}
               className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-4 pr-14 py-3.5 text-[15px] text-slate-800 caret-violet-600 outline-none transition-all placeholder:text-slate-400 focus:border-violet-400 focus:ring-2 focus:ring-violet-300 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:caret-violet-300 dark:placeholder:text-slate-500"
             />
             <Motion.button
               type="button"
               onClick={handleSend}
-              disabled={!inputValue.trim() || isLoading}
+              disabled={!inputValue.trim() || isLoading || !noticeSeen}
               aria-label="Отправить сообщение"
               whileTap={{ scale: 0.88 }}
               className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center overflow-hidden rounded-xl bg-violet-600 text-white disabled:opacity-50"
@@ -518,14 +575,14 @@ export default function AIAssistant({
                 handleSend();
               }
             }}
-            placeholder="Опишите симптомы..."
-            disabled={isLoading}
+            placeholder={noticeSeen ? 'Опишите симптомы...' : 'Сначала прочитайте предупреждение'}
+            disabled={isLoading || !noticeSeen}
             className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-4 pr-10 py-2.5 text-[13px] text-slate-800 caret-violet-600 outline-none transition-all placeholder:text-slate-400 focus:border-violet-400 focus:ring-2 focus:ring-violet-300 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:caret-violet-300 dark:placeholder:text-slate-500"
           />
           <Motion.button
             type="button"
             onClick={handleSend}
-            disabled={!inputValue.trim() || isLoading}
+            disabled={!inputValue.trim() || isLoading || !noticeSeen}
             aria-label="Отправить сообщение"
             whileHover={inputValue.trim() && !isLoading ? { scale: 1.06 } : undefined}
             whileTap={{ scale: 0.88 }}

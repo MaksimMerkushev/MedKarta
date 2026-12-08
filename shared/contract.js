@@ -225,9 +225,48 @@ export const sanitizeAiAction = (raw) => {
     booking: sanitizeBooking(source.booking),
     labs: sanitizeLabs(source.labs),
     quickReplies: normalizeQuickReplies(source.quickReplies),
+    privacy: sanitizePrivacyNotice(source.privacy),
 
     replyText: cleanMultilineText(source.replyText, LIMITS.MAX_REPLY_CHARS) || DEFAULT_REPLY,
   };
+};
+
+/** Что выделено в реплике: подписи для предупреждения о персональных данных. */
+export const PRIVACY_LABELS = Object.freeze({
+  name: 'имя',
+  fullName: 'ФИО',
+  phone: 'телефон',
+  email: 'электронная почта',
+  document: 'номер документа',
+  account: 'номер карты или счёта',
+  address: 'адрес',
+  addressFlat: 'адрес с квартирой',
+  handle: 'ник или профиль в соцсети',
+  link: 'ссылка',
+  plate: 'госномер автомобиля',
+  birthDate: 'дата рождения',
+  maybeBirthDate: 'дата, похожая на дату рождения',
+  workplace: 'место работы или учёбы',
+  coordinates: 'координаты',
+  detail: 'приметная подробность о человеке',
+  encoded: 'закодированный текст',
+});
+
+const PRIVACY_LEVELS = ['block', 'warn'];
+/**
+ * Предупреждение о персональных данных (backend/privacy/piiNotice.js): уровень и границы
+ * выделенных фрагментов в реплике пользователя. Текста фрагментов в ответе нет —
+ * интерфейс подсвечивает их в той строке, которую сам отправил.
+ */
+export const sanitizePrivacyNotice = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !PRIVACY_LEVELS.includes(value.level)) return null;
+  const length = Number.isInteger(value.length) && value.length > 0 && value.length <= LIMITS.MAX_MESSAGE_CHARS ? value.length : null;
+  const items = (Array.isArray(value.items) ? value.items : [])
+    .filter((item) => item && Number.isInteger(item.start) && Number.isInteger(item.end) && item.start >= 0 && item.end > item.start
+      && (length === null || item.end <= length) && PRIVACY_LEVELS.includes(item.level))
+    .slice(0, 24)
+    .map((item) => ({ start: item.start, end: item.end, level: item.level, label: cleanText(item.label, 40) || '' }));
+  return { level: value.level, length, items };
 };
 
 /**

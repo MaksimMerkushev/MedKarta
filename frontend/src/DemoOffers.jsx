@@ -171,6 +171,8 @@ export default function DemoOffers({
   refreshKey = 0,
   compact = false,
   autoScroll = false,
+  // Не прокручивать окно к подбору (после предупреждения о ПДн окно стоит на реплике).
+  holdScroll = false,
   onSelectPlan,
   onBook,
   onFocus,
@@ -207,8 +209,8 @@ export default function DemoOffers({
   }, [request, originSignature, planId, refreshKey, retry]);
 
   useEffect(() => {
-    if (autoScroll && state.status === 'ready') sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  }, [autoScroll, state.status]);
+    if (autoScroll && !holdScroll && state.status === 'ready') sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [autoScroll, holdScroll, state.status]);
 
   /*
    * «Построй маршрут к терапевту на завтра после 18:00»: маршрут — к первому

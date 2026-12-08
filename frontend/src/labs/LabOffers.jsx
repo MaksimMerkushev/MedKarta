@@ -14,7 +14,7 @@ import LabBookingDialog from './LabBookingDialog';
 import LabOptionCard from './LabOptionCard';
 import { blockedText, labsPageUrl } from './labsText';
 
-export default function LabOffers({ labs, origin = null, compact = false, autoScroll = false }) {
+export default function LabOffers({ labs, origin = null, compact = false, autoScroll = false, holdScroll = false }) {
   const [state, setState] = useState({ status: 'loading', result: null, error: null });
   const [dialog, setDialog] = useState(null);
   const rootRef = useRef(null);
@@ -34,8 +34,8 @@ export default function LabOffers({ labs, origin = null, compact = false, autoSc
   }, [labs.request, originKey]);
 
   useEffect(() => {
-    if (autoScroll && state.status === 'ready') rootRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-  }, [autoScroll, state.status]);
+    if (autoScroll && !holdScroll && state.status === 'ready') rootRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [autoScroll, holdScroll, state.status]);
 
   const { result } = state;
   return (

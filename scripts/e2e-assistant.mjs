@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createServer, createSteps, expect, requireBrowser, shotsDir } from './e2e-lib.mjs';
+import { createServer, createSteps, expect, requireBrowser, shotsDir, acceptAssistantNotice } from './e2e-lib.mjs';
 
 const chromium = await requireBrowser();
 const SHOTS = shotsDir();
@@ -113,6 +113,7 @@ try {
         const page = await browser.newPage({ viewport });
         await page.goto(BASE, { waitUntil: 'networkidle' });
         await page.getByRole('button', { name: 'Открыть AI-ассистента' }).first().click();
+        await acceptAssistantNotice(page);
         // На компьютере и телефоне окно ассистента разное: берём видимое.
         const input = page.locator('input[placeholder="Опишите симптомы..."]:visible').first();
         await input.waitFor({ state: 'visible', timeout: 15_000 });

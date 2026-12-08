@@ -64,7 +64,8 @@ const byteLength = (text) => new TextEncoder().encode(text).length;
 
 export const packMessages = (chatMessages) => {
   const turns = (Array.isArray(chatMessages) ? chatMessages : [])
-    .filter((message) => message && message.role === 'user' && typeof message.content === 'string')
+    // Реплика, остановленная предупреждением о персональных данных, в историю не попадает.
+    .filter((message) => message && message.role === 'user' && typeof message.content === 'string' && !message.withheld)
     .slice(-LIMITS.MAX_USER_TURNS)
     .map((message) => ({
       role: 'user',

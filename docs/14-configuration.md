@@ -95,6 +95,7 @@
 | `APP_ENV` | — | `production` — как и `NODE_ENV=production`: игнорировать `ADMIN_BOOTSTRAP_PASSWORD`, запрещать `seed-test-users` без `--allow-production` | [accounts.mjs](../scripts/accounts.mjs) |
 | `COOKIE_SECURE` | автоматически | `on` / `off` — принудительно считать запрос HTTPS (cookie `__Host-mk_sid` с `Secure`) или HTTP (`mk_sid`) | [accountHttp.js](../backend/api/accountHttp.js) |
 | `TRUST_PROXY`, `TRUSTED_PROXIES` | 0; только `127.0.0.1` | сколько прокси перед сервером и с каких адресов принимать `X-Forwarded-For` — от этого зависят счётчики подбора по адресу | [rateLimit.js](../backend/http/rateLimit.js) |
+| `ASSISTANT_PII_NOTICE` | включено | `off` — выключить предупреждение о персональных данных в ассистенте (красное и жёлтое, [piiNotice.js](../backend/privacy/piiNotice.js)) | [06-ai-assistant.md](06-ai-assistant.md) |
 | `CHAT_REQUIRES_ACCOUNT` | включено | `off` — открыть ассистента гостям; значение по умолчанию для настройки «Ассистент только после входа» в админ-панели | [chatAccess.js](../backend/api/chatAccess.js), [settings.js](../backend/accounts/settings.js) |
 
 Сроки сессий (в том числе сотрудников), порог неудачных входов, срок

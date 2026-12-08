@@ -48,14 +48,14 @@ const Skeleton = () => (
  * @param {object} props
  * @param {{status: 'pending'|'ready', picks?: Array, total?: number, criteria?: string[], sortText?: string}} props.state
  */
-export default function TopPicks({ state, onFocus, onRoute, onShowAll, compact = false, autoScroll = false }) {
+export default function TopPicks({ state, onFocus, onRoute, onShowAll, compact = false, autoScroll = false, holdScroll = false }) {
   const sectionRef = useRef(null);
   const status = state?.status;
 
   // Подборка приходит позже текста ответа: прокручиваем к её началу, а не к концу переписки.
   useEffect(() => {
-    if (autoScroll && status === 'ready') sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  }, [autoScroll, status]);
+    if (autoScroll && !holdScroll && status === 'ready') sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [autoScroll, holdScroll, status]);
 
   if (!state) return null;
   const text = compact ? 'text-[12.5px]' : 'text-[13.5px]';
