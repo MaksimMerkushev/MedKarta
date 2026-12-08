@@ -499,6 +499,8 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
     statements.addDay.run(branchRow.id, day, at);
   };
 
+  let windowReadyFor = null;
+
   /** Достраивает окно расписания на windowSize дней от «сегодня» по Москве. */
   const ensureWindow = (at = now()) => {
     const today = moscowDay(at);
@@ -515,6 +517,17 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
     statements.purgeOldSlots.run(cutoff);
     statements.purgeOldDays.run(cutoff);
     statements.forgetPastOwners.run(addDays(today, -LAB_OWNER_RETENTION_DAYS));
+    windowReadyFor = today;
+  };
+
+  /*
+   * Подбор и расписание проверяют окно раз в московские сутки, а не на каждый
+   * запрос: проверка — запрос к базе на каждый день окна и филиал плюс три
+   * DELETE. Правки филиалов (новый, включён, часы приёма) и сброс демо
+   * сбрасывают отметку. Явный вызов ensureWindow() проверяет всегда.
+   */
+  const ensureWindowToday = (at = now()) => {
+    if (windowReadyFor !== moscowDay(at)) ensureWindow(at);
   };
 
   const slotView = (row, at) => {
@@ -555,7 +568,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
    * @returns {Map<string, object[]>} филиал → слоты по времени
    */
   const freeSlots = ({ branchIds, days, fromTime = null, toTime = null, at = now(), limitPerBranch = 200 }) => {
-    ensureWindow(at);
+    ensureWindowToday(at);
     if (!branchIds.length || !days.length) return new Map();
     const args = freeSlotArgs({ days, fromTime, toTime, at });
     const lists = [];
@@ -573,7 +586,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
    * @returns {Map<string, { slots: object[], count: number }>}
    */
   const slotSummary = ({ branchIds, days, fromTime = null, toTime = null, at = now(), show = 4, limitPerBranch = 200 }) => {
-    ensureWindow(at);
+    ensureWindowToday(at);
     const result = new Map();
     if (!branchIds.length || !days.length) return result;
     const args = freeSlotArgs({ days, fromTime, toTime, at });
@@ -587,7 +600,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
 
   /** Расписание филиала по дням: все слоты с числом свободных мест. */
   const branchSchedule = ({ branchId, fromDay, toDay, at = now() }) => {
-    ensureWindow(at);
+    ensureWindowToday(at);
     return statements.slotsOfBranch.all(branchId, fromDay, toDay).map((row) => slotView(row, at));
   };
 
@@ -865,6 +878,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
     if (typeof labId !== 'string' || !statements.lab.get(labId)) throw new LabError('validation', 'Укажите лабораторию.');
     const fields = branchFields(input, { partial: false });
     const id = typeof input?.id === 'string' && ID.test(input.id) ? input.id : `${labId}-${randomBytes(3).toString('hex')}`;
+    windowReadyFor = null;
     return immediate(() => {
       if (statements.branch.get(id)) throw new LabError('conflict', 'Филиал с таким id уже есть.', 409);
       insertBranch.run(id, labId, fields.name, fields.address, fields.district, fields.lat, fields.lng, fields.phone, fields.hours_json, fields.collection_json,
@@ -876,6 +890,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
 
   const updateBranch = (id, input, at = now()) => {
     const fields = branchFields(input || {}, { partial: true });
+    windowReadyFor = null;
     return immediate(() => {
       bump('lab_branches', id, input?.version);
       updateTable('lab_branches', id, fields, at);
@@ -980,6 +995,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
 
   /** Сброс демо: удаляет всё и заполняет исходным набором. */
   const reset = (at = now()) => {
+    windowReadyFor = null;
     immediate(() => {
       db.exec(`DELETE FROM lab_booking_items; DELETE FROM lab_bookings; DELETE FROM lab_slots; DELETE FROM lab_days; DELETE FROM lab_demo_results;
         DELETE FROM lab_offerings; DELETE FROM lab_fees; DELETE FROM lab_branches; DELETE FROM laboratories; DELETE FROM lab_test_synonyms; DELETE FROM lab_tests;`);
