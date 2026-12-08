@@ -11,7 +11,7 @@
 
 ## Источники данных
 
-| Набор | Файл | Объём на `d9c0de6` | Происхождение | Статус |
+| Набор | Файл | Объём на `ed74709` | Происхождение | Статус |
 |---|---|---|---|---|
 | Учреждения | [data/facilities.js](../data/facilities.js) | 487: больниц 68, клиник 227, амбулаторий 190, медцентров 2 | OpenStreetMap (ODbL) | Implemented |
 | Врачи, публичный срез | [data/doctors.js](../data/doctors.js) | 6 | сайты государственных учреждений | Implemented |
@@ -19,7 +19,7 @@
 | Клиники с расписанием | [data/clinics.js](../data/clinics.js) | 3 | снимок `generated_at` 05.04.2026, с источниками у каждой записи | Implemented |
 | Частные клиники от сборщика | [data/private/catalog.json](../data/private/catalog.json) | 0 | `npm run data:build` | Partially Implemented |
 | Демо-набор | [data/demo/](../data/demo/index.js) | 19 клиник, 27 филиалов, 118 врачей | генератор + 7 реальных частных клиник из OSM | Demo |
-| Программы ДМС | [data/demo/insurance.js](../data/demo/insurance.js) | 1 страховщик, 3 программы, 250 правил покрытия | вымышлены | Demo |
+| Программы ДМС | [data/demo/insurance.js](../data/demo/insurance.js) | 1 страховщик, 3 программы, 175 правил покрытия | вымышлены | Demo |
 
 Замечания по качеству, подтверждённые при аудите:
 

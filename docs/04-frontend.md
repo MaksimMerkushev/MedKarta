@@ -22,9 +22,10 @@ SPA на React 19, собирается Vite 8 из каталога `frontend/`
 
 Ленивые чанки: `AIAssistant`, `AccountPanel`, `BookingDialog` подключаются
 через `React.lazy` в [App.jsx](../frontend/src/App.jsx); админ-панель
-(`/admin…`, каждый раздел — свой чанк), профиль (`/profile`), вход (`/login`)
-и приглашение (`/activate`) — в [Root.jsx](../frontend/src/Root.jsx), карта
-их код не загружает. Анимации экранов входа — **Motion for React**
+(`/admin…`, каждый раздел — свой чанк), профиль (`/profile`), вход (`/login`),
+приглашение (`/activate`), регистрация (`/register`), подтверждение email
+(`/email/confirm`), документы (`/legal…`) и лаборатории (`/labs…`) — в
+[Root.jsx](../frontend/src/Root.jsx), карта их код не загружает. Анимации экранов входа — **Motion for React**
 (пакет `motion`, импорт `motion/react`); в чанк карты он попадает только с
 окном кабинета. Демо-набор
 загружается отдельным чанком из [demoMode.js](../frontend/src/demoMode.js).
@@ -42,7 +43,11 @@ SPA на React 19, собирается Vite 8 из каталога `frontend/`
 
 - пути: `/api/chat`, `/api/route`, `/api/travel-times`, `/api/events`,
   `/api/config`, `/api/account`, `/api/auth`, `/api/me`, `/api/admin`,
-  `/api/booking` и прежний `/api/demo`;
+  `/api/legal`, `/api/privacy`, `/api/booking` и прежний `/api/demo`;
+- **`/api/labs/*`, `/api/health` и `/api/integrations/*` в dev-сервере не
+  подключены** (на коммите `ed74709`): раздел «Лаборатории» и подбор анализов
+  под ответом ассистента в `npm run dev` не работают. Проверять их —
+  `npm run build` и `npm run start:demo`;
 - переменные из `.env` переносятся в `process.env` только для сервера
   (список ключей задан в плагине);
 - **демо-режим включён по умолчанию**, если `DEMO_DATA` не задан;
@@ -65,7 +70,12 @@ SPA на React 19, собирается Vite 8 из каталога `frontend/`
 | [SearchFilters.jsx](../frontend/src/SearchFilters.jsx) | панель фильтров |
 | [DmsPanel.jsx](../frontend/src/DmsPanel.jsx) | «Мой ДМС»: страховая и программа |
 | [AccountPanel.jsx](../frontend/src/AccountPanel.jsx), [hooks/useAccount.js](../frontend/src/hooks/useAccount.js) | личный кабинет: открывается кнопкой аккаунта в шапке левой панели; в шапке окна — «Профиль», «Админ-панель» (сотрудникам), «Выйти». Плашки пользователя в углу карты на компьютере нет, на телефоне там аватар |
-| [Root.jsx](../frontend/src/Root.jsx) | выбор приложения по пути: карта, `/profile`, `/login`, `/activate` или `/admin…` |
+| [Root.jsx](../frontend/src/Root.jsx) | выбор приложения по пути: карта, `/profile`, `/login`, `/activate`, `/register`, `/email/confirm`, `/legal…`, `/labs…` или `/admin…` |
+| [labs/LabsPage.jsx](../frontend/src/labs/LabsPage.jsx) | раздел «Лаборатории»: каталог, корзина, условия, сравнение, карта, страницы лаборатории и исследования, «Мои записи» ([19-laboratories.md](19-laboratories.md)) |
+| [labs/LabOffers.jsx](../frontend/src/labs/LabOffers.jsx), [labs/LabOptionCard.jsx](../frontend/src/labs/LabOptionCard.jsx), [labs/LabBookingDialog.jsx](../frontend/src/labs/LabBookingDialog.jsx) | подбор лаборатории под ответом ассистента, карточка варианта, демо-запись |
+| [labs/labPlaces.js](../frontend/src/labs/labPlaces.js), [labs/labsText.js](../frontend/src/labs/labsText.js) | филиалы на главной карте (вкладка «Лаборатории»); тексты и ссылки раздела |
+| [PiiNotice.jsx](../frontend/src/PiiNotice.jsx), [piiNoticeState.js](../frontend/src/piiNoticeState.js) | предупреждение о персональных данных при первом открытии ассистента и подсветка найденного в реплике ([06-ai-assistant.md](06-ai-assistant.md)) |
+| [legal/LegalPage.jsx](../frontend/src/legal/LegalPage.jsx) | `/legal…`: документы для пользователей и их прежние редакции |
 | [auth/AuthFlow.jsx](../frontend/src/auth/AuthFlow.jsx) | вход в два шага (email → пароль), «Нет пароля или забыли его?», «Проверьте почту»; одна форма для `/login` и окна кабинета на карте |
 | [auth/LoginPage.jsx](../frontend/src/auth/LoginPage.jsx), [auth/ActivationPage.jsx](../frontend/src/auth/ActivationPage.jsx) | `/login?next=…` и `/activate#token=…` (токен убирается из адреса сразу) |
 | [auth/AuthLayout.jsx](../frontend/src/auth/AuthLayout.jsx), [auth/CityIllustration.jsx](../frontend/src/auth/CityIllustration.jsx) | каркас экранов входа; от 1024 px — иллюстрация: кварталы, зоны 5/10/15 минут, маршрут прорисовывается один раз |
@@ -118,6 +128,8 @@ SPA на React 19, собирается Vite 8 из каталога `frontend/`
 | `med-navigator-dark-mode` | localStorage | тема | [App.jsx](../frontend/src/App.jsx), [theme-init.js](../frontend/public/theme-init.js) |
 | `medkarta.dms.plan` | localStorage | **только id** программы ДМС | [App.jsx](../frontend/src/App.jsx) |
 | `medkarta.demo-bookings` | localStorage | номера и токены отмены демо-записей гостя (записи кабинета хранит сервер) | [services/demoBooking.js](../frontend/src/services/demoBooking.js) |
+| `medkarta.lab-bookings`, `medkarta.lab-cart` | localStorage | номера и коды отмены записей в лаборатории гостя; корзина анализов (коды исследований) | [services/labs.js](../frontend/src/services/labs.js) |
+| `medkarta-ai-pii-notice-v1` | localStorage | `1` — предупреждение о персональных данных уже показано | [piiNoticeState.js](../frontend/src/piiNoticeState.js) |
 | `medkarta.account-owned`, `medkarta.guest-stash` | localStorage | разделение избранного гостя и аккаунта | [App.jsx](../frontend/src/App.jsx) |
 | `medkarta.ai.session` | sessionStorage | случайный id диалога ассистента; сбрасывается при входе и выходе | [services/ai.js](../frontend/src/services/ai.js) |
 | `medkarta.analytics.sid` | sessionStorage | случайный id сессии аналитики | [services/analytics.js](../frontend/src/services/analytics.js) |
@@ -134,6 +146,7 @@ SPA на React 19, собирается Vite 8 из каталога `frontend/`
 | [services/travelTimes.js](../frontend/src/services/travelTimes.js) | `POST /api/travel-times` | 12 с |
 | [App.jsx](../frontend/src/App.jsx) | `POST /api/route` | — |
 | [services/demoBooking.js](../frontend/src/services/demoBooking.js) | `/api/booking/*` | 15 с |
+| [services/labs.js](../frontend/src/services/labs.js) | `/api/labs/*` | 15 с |
 | [services/account.js](../frontend/src/services/account.js) | `/api/account`, `/api/auth/*`, `/api/me/*` | — |
 | [admin/api.js](../frontend/src/admin/api.js) | `/api/admin/*`; ответ `401` возвращает панель к форме входа | — |
 | [services/analytics.js](../frontend/src/services/analytics.js) | `POST /api/events` | — |

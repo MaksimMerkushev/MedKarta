@@ -23,6 +23,8 @@ flowchart LR
     overpass["Overpass API<br/>выгрузка OpenStreetMap"]
     sites["Сайты клиник и больниц"]
     upstash["Upstash Redis<br/>необязательно"]
+    smtp["SMTP-сервер почты<br/>необязательно"]
+    mis["МИС клиники<br/>сейчас только симулятор"]
 
     user --> spa
     spa -->|"JSON по HTTPS, тот же origin"| api
@@ -31,6 +33,8 @@ flowchart LR
     api -->|"обезличенное описание запроса"| proxy
     proxy --> llm
     api -.->|"токены сессии, если<br/>TOKEN_VAULT_BACKEND=upstash"| upstash
+    api -.->|"приглашения и ссылки<br/>для входа"| smtp
+    api -.->|"слоты и запись,<br/>MIS_INTEGRATIONS=on"| mis
     overpass -.->|"разовая сборка графа<br/>npm run build:graph"| api
     sites -.->|"сборщик данных<br/>npm run data:collect / data:verify"| api
 ```
@@ -58,7 +62,7 @@ flowchart LR
 flowchart TB
     subgraph browser["Браузер"]
         spa["SPA: React 19 + Leaflet<br/>frontend/src"]
-        ls[("localStorage<br/>избранное, тема, программа ДМС,<br/>демо-записи, флаг демо")]
+        ls[("localStorage<br/>избранное, тема, программа ДМС,<br/>демо-записи, корзина анализов")]
         ss[("sessionStorage<br/>id диалога ассистента,<br/>id сессии аналитики")]
         spa --- ls
         spa --- ss
@@ -73,6 +77,8 @@ flowchart TB
         full[("data/doctors.full.js<br/>полная база врачей, вне git")]
         acc[("var/accounts/medkarta.sqlite<br/>кабинет")]
         demo[("var/demo/booking.sqlite<br/>демо-запись")]
+        labs[("var/demo/labs.sqlite<br/>лаборатории")]
+        integ[("var/integrations/integrations.sqlite<br/>журнал интеграций с МИС")]
         an[("var/analytics/*.jsonl<br/>события аналитики")]
     end
 
@@ -84,20 +90,24 @@ flowchart TB
     node -.-> full
     node --> acc
     node --> demo
+    node --> labs
+    node -.-> integ
     node --> an
 ```
 
 | Контейнер | Технология | Ответственность | Код |
 |---|---|---|---|
-| SPA | React 19, Vite 8, Tailwind 4, Leaflet | карта, фильтры, ассистент, кабинет, демо-запись; расстояния, «топ-3» и покрытие ДМС считаются здесь | [frontend/src/](../frontend/src/App.jsx) |
+| SPA | React 19, Vite 8, Tailwind 4, Leaflet | карта, фильтры, ассистент, кабинет, демо-запись, лаборатории; расстояния, «топ-3» и покрытие ДМС считаются здесь | [frontend/src/](../frontend/src/App.jsx) |
 | API-сервер | Node.js `node:http`, без фреймворков | все `/api/*`, при `SERVE_STATIC` — статика из `dist/`, заголовки безопасности | [backend/server.js](../backend/server.js) |
-| nginx | конфигурация из документации | TLS, статика, ограничение частоты до Node | `internal-docs/deployment.md` |
-| SQLite кабинета | `node:sqlite` | пользователи, сессии, избранное | [sqliteStore.js](../backend/accounts/sqliteStore.js) |
+| nginx | шаблоны в `deploy/nginx/` | TLS, статика, ограничение частоты до Node | [15-deployment.md](15-deployment.md#сервер) |
+| SQLite кабинета | `node:sqlite` | пользователи, сессии, избранное, согласия, журнал действий | [sqliteStore.js](../backend/accounts/sqliteStore.js) |
 | SQLite демо-записи | `node:sqlite` | слоты, удержания, записи | [bookingStore.js](../backend/demo/bookingStore.js) |
+| SQLite лабораторий | `node:sqlite` | лаборатории, филиалы, цены, слоты, записи | [labs/store.js](../backend/labs/store.js) |
+| Журнал интеграций | `node:sqlite`, только при `MIS_INTEGRATIONS=on` | интеграции, соответствия, операции записи и их история | [mis/ledger.js](../backend/booking/mis/ledger.js) |
 | Журнал аналитики | файлы JSON Lines по дням | обезличенные продуктовые события | [eventStore.js](../backend/analytics/eventStore.js) |
 | Граф дорог | бинарный файл `GMK1` | маршруты и время в пути | [format.js](../backend/routing/format.js) |
 
-nginx в репозитории не конфигурируется — его настройки приведены в
+Шаблоны nginx лежат в `deploy/nginx/`, подробная инструкция по серверу —
 `internal-docs/deployment.md`. Без nginx `backend/server.js` сам отдаёт
 `dist/` со сжатием gzip и `ETag` ([05-backend.md](05-backend.md)).
 
@@ -110,6 +120,8 @@ flowchart LR
         route["api/route.js"]
         tt["api/travelTimes.js"]
         demoapi["api/demoBooking.js"]
+        labsapi["api/labs.js"]
+        integapi["api/integrations.js<br/>webhook МИС"]
         account["api/account.js"]
         events["api/events.js"]
         config["api/config.js"]
@@ -132,8 +144,10 @@ flowchart LR
     subgraph domain["Предметные модули"]
         engine["routing/engine.js<br/>граф, A*, Дейкстра"]
         search["demo/search.js<br/>строгий подбор"]
-        connectors["booking/connectors<br/>демо, позже МИС"]
+        connectors["booking/connectors<br/>демо и МИС"]
         store["demo/bookingStore.js"]
+        mismod["booking/mis<br/>коннектор, журнал, адаптеры"]
+        labsmod["labs/<br/>каталог, подбор, запись"]
         accounts["accounts/service.js"]
         analytics["analytics/eventStore.js"]
         catalogmod["privacy/catalog.js<br/>справочник"]
@@ -161,6 +175,11 @@ flowchart LR
     search --> engine
     search --> connectors
     connectors --> store
+    connectors --> mismod
+    integapi --> mismod
+    labsapi --> labsmod
+    labsmod --> engine
+    pipeline --> labsmod
     account --> accounts
     events --> analytics
     chat --> limits
@@ -177,7 +196,9 @@ flowchart LR
 | Validator и Policy Engine | строгая проверка JSON-плана; авторизация токенов в сессии, бюджет сложности | [06-ai-assistant.md](06-ai-assistant.md), `internal-docs/08-security.md` |
 | Executor и Result Builder | исполнение плана по справочнику, выбор ближайшего, шаблонный ответ | [06-ai-assistant.md](06-ai-assistant.md) |
 | chatBridge и строгий подбор | превращение понятых условий в запрос подбора; исполнение подбора по демо-набору | [11-demo-booking.md](11-demo-booking.md) |
-| Коннекторы записи | единый интерфейс к источнику слотов и записи (пока демо), кэш слотов для внешних МИС | [11-demo-booking.md](11-demo-booking.md) |
+| Коннекторы записи | единый интерфейс к источнику слотов и записи (демо или МИС клиники), кэш слотов для внешних источников | [11-demo-booking.md](11-demo-booking.md) |
+| Интеграции с МИС | коннектор МИС поверх журнала операций и адаптера; сверка записей с неизвестным исходом, webhook; сейчас только симулятор | [20-mis-integrations.md](20-mis-integrations.md) |
+| Лаборатории | каталог, подбор корзины по полной стоимости визита, расписание, демо-запись; анализы в чате ассистента | [19-laboratories.md](19-laboratories.md) |
 | Движок маршрутизации | граф в типизированных массивах, A*, «один ко многим», привязка к дороге | [09-routing-engine.md](09-routing-engine.md) |
 | Кабинет | сессии в cookie, scrypt, SQLite | `internal-docs/accounts.md` |
 | Наблюдаемость | журнал по белому списку полей, метрики с перечислимыми метками | [17-performance-and-observability.md](17-performance-and-observability.md) |
@@ -236,7 +257,10 @@ sequenceDiagram
 - точка отправления и программа ДМС уходят только в `/api/booking/search`, в
   `/api/chat` их нет ([services/demoBooking.js](../frontend/src/services/demoBooking.js),
   [services/ai.js](../frontend/src/services/ai.js));
-- запись — симуляция: ничего не отправляется в клиники, страховые и МИС.
+- запись — симуляция: ничего не отправляется в клиники и страховые. При
+  `MIS_INTEGRATIONS=on` запись в клинику с подключённой МИС идёт через её
+  коннектор — сейчас это только симулятор
+  ([20-mis-integrations.md](20-mis-integrations.md)).
 
 ## Потоки данных
 
