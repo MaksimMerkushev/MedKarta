@@ -55,6 +55,8 @@ flowchart TD
 | 1. Приём | [api/chat.js](../backend/api/chat.js) | метод `POST`, `Origin`, лимит частоты, тело до 32 КБ, `validateChatMessages` | 405 / 403 / 429 / 413 / 400 |
 | 1а. Персональные данные | [privacy/piiNotice.js](../backend/privacy/piiNotice.js) | последняя реплика до любой обработки, тем же разбором, что у шлюза: явные данные (телефон, почта, ФИО, документы, карта, адрес с квартирой, ник, госномер, дата рождения со словами «рождения») — **красное**, возможные (одно имя, место работы или учёбы, адрес с домом, ссылка, приметная подробность, старая дата) — **жёлтое**. В ответе — только виды и границы фрагментов (`privacy`), без текста; интерфейс подсвечивает их в своей строке. Жёлтые фрагменты заменяются на «(скрыто)» до шлюза — в последней реплике и в прошлых (браузер присылает историю целиком), остальное обрабатывается как обычно, с внешней моделью; интерфейс показывает узкую плашку. Режима «только локально» нет. `ASSISTANT_PII_NOTICE=off` — выключить | красное — запрос не обрабатывается; жёлтое — выделенное вырезано |
 | 2. Разбор | [privacy/gateway.js](../backend/privacy/gateway.js) | детекторы, связывание со справочником, классификатор жалоб, условия, решение политики | сбой анализа → `local_only`, текст наружу не уходит |
+| 2а. Неотложное | [pipeline.js](../backend/pipeline.js) | «красный флаг» в жалобе — ответ про 103/112, дальше конвейер не идёт | — |
+| 2б. Анализы | [labs/assistant.js](../backend/labs/assistant.js) | реплика об анализах: корзина и условия разбираются на сервере, модель — только для названий вне каталога; ответ — запрос подбора лаборатории (`action.labs`), который исполняет `/api/labs/quote`. Если в той же реплике просят врача, лабораторная часть добавляется к ответу о записи ([19-laboratories.md](19-laboratories.md#ассистент)) | сбой — ответ без лабораторной части, ошибка в журнал |
 | 3. План | [planner/client.js](../backend/planner/client.js) или [localPlanner.js](../backend/planner/localPlanner.js) | JSON-план из перечислений | любой сбой внешнего пути → локальный план |
 | 4. Проверка | [planner/validator.js](../backend/planner/validator.js), [executor/policyEngine.js](../backend/executor/policyEngine.js) | схема, белые списки, токены этой сессии, бюджет сложности | внешний план заменяется локальным один раз; затем — уточняющий вопрос |
 | 5. Исполнение | [executor/actions.js](../backend/executor/actions.js) | поиск по справочнику, снятие неоднозначности, выбор по времени в пути | — |
@@ -65,15 +67,20 @@ flowchart TD
 
 ### Запрос к модели
 
-Внешний вызов делает **только** [planner/client.js](../backend/planner/client.js),
-и только с объектом `SanitizedPlannerRequest`, который умеет создавать один
-модуль — Privacy Gateway ([07-privacy.md](07-privacy.md)).
+Внешний вызов делает **только** `requestCompletion` в
+[planner/client.js](../backend/planner/client.js), по одному из трёх каналов
+([outboundChannels.js](../backend/planner/outboundChannels.js)): планировщик
+(только объект `SanitizedPlannerRequest`, который умеет создавать один
+модуль — Privacy Gateway, [07-privacy.md](07-privacy.md)), триаж жалоб и
+сопоставление названий анализов.
 
 Запрос со сведениями о здоровье (жалоба, симптом, диагноз, «гинеколог»,
-«нарколог» — в любой реплике диалога) с политики `2026-10-26.1` модели **не
-передаётся вовсе**: решение шлюза `local_only`, план строит
-[localPlanner.js](../backend/planner/localPlanner.js), профиль выводится из
-жалобы локально. Ниже — запросы без жалобы.
+«нарколог» — в любой реплике диалога) **планировщику не передаётся**: решение
+шлюза `local_only`, план строит [localPlanner.js](../backend/planner/localPlanner.js).
+Профиль по жалобе с политики `2026-10-28.1` выбирает модель-триаж по тексту
+жалобы после обезличивания ([07-privacy.md](07-privacy.md#жалобы-триаж-внешней-моделью));
+без неё (`AI_SYMPTOM_TRIAGE=off`, ошибка, жалоба не прошла обезличивание) —
+локальный классификатор. Ниже — запрос планировщику.
 
 Тело запроса (`buildPlannerBody`):
 
@@ -99,9 +106,10 @@ flowchart TD
 ```
 
 Перед отправкой тело **проверяется ещё раз**: детекторы ПДн и закрытый
-словарь (`assertOutboundSafe`, `checkClosedVocabulary`). Если что-то найдено,
-запрос не отправляется (`planner_outbound_assertion_failed`), и ответ
-строится локально.
+словарь (`assertOutboundSafe`, `checkClosedVocabulary`), затем — ровно та
+строка, что уйдёт в сеть ([outboundInspector.js](../backend/planner/outboundInspector.js)).
+Если что-то найдено, запрос не отправляется (`planner_outbound_assertion_failed`),
+и ответ строится локально.
 
 Транспорт: HTTPS (HTTP — только для модели на `localhost`), `redirect: 'error'`,
 таймаут 20 с, ответ читается потоком с потолком 256 КБ. С `AI_PROXY_URL` —
@@ -229,7 +237,9 @@ flowchart TD
 (`openOnly`, `weekendOnly`, `eveningOnly`, `onlineOnly`, `wheelchairOnly`,
 `favoritesOnly`, `isChild`, `dmsOnly`), `buildRoute`, `clearRoute`,
 `clearFilters`, `darkMode`, числовые `minRating`, `minExperience`,
-`maxDistance`, `maxTravelMinutes`, `booking`, `replyText`. Пример — в
+`maxDistance`, `maxTravelMinutes`, `booking`, `labs` (подбор лаборатории),
+`quickReplies` (кнопки ответа), `privacy` (виды и границы найденных
+персональных данных, без текста), `replyText`. Пример — в
 [12-api-reference.md](12-api-reference.md).
 
 ## Контекст диалога
@@ -347,9 +357,12 @@ flowchart TD
 | `npm run ai:check` | один запрос той же формы, что у ассистента; диагностирует прокси, страну, ключ, баланс, имя модели | [ai-check.mjs](../scripts/ai-check.mjs) |
 | `npm run ai:bench` | типичные запросы через весь конвейер с разной глубиной рассуждений: время, токены, доля принятых планов, цена | [ai-bench.mjs](../scripts/ai-bench.mjs) |
 | `npm run ai:trace` | показывает исходный текст, ровно то, что ушло в модель, ответ и проверку на утечку | [ai-trace.mjs](../scripts/ai-trace.mjs) |
+| `npm run ai:eval` | сценарии понимания запросов через весь конвейер с локальной заглушкой модели — без сети и ключа; `--root` сравнивает с другой версией кода | [ai-eval.mjs](../scripts/ai-eval.mjs) |
+| `npm run ai:diagnose`, `npm run labs:diagnose` | полный путь сообщения: что понято, что ушло в модель (перехват на последней точке перед сетью), что принято и что увидел пользователь. По умолчанию `--mode mock`, без сети; `--mode real --confirm-real --max-calls N` — настоящая модель, платно | [ai-diagnose.mjs](../scripts/ai-diagnose.mjs), [labs-diagnose.mjs](../scripts/labs-diagnose.mjs) |
 
-Эти команды обращаются к настоящей модели и требуют ключа; в рамках аудита
-документации они **не запускались** (ключи из окружения не использовались).
+`ai:check`, `ai:bench`, `ai:trace` и режим `real` обращаются к настоящей
+модели и требуют ключа; в рамках проверок документации они **не
+запускались** (ключи из окружения не использовались).
 
 ## Ограничения
 
