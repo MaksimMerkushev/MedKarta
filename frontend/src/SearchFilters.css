@@ -49,6 +49,11 @@
     .sidebar-header .sidebar-icon-button { width: 36px; height: 36px; }
   }
 }
+/* Самые узкие телефоны (320 px): название мельче, кнопки вплотную. */
+@container (max-width: 20.5rem) {
+  .sidebar-header .sidebar-title { font-size: 18px; }
+  .sidebar-header .sidebar-header-icons { gap: 0; }
+}
 
 .sidebar-icon-button:hover,
 .sidebar-icon-button[aria-pressed="true"] {

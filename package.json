@@ -46,7 +46,8 @@
     "mail:check": "node scripts/mail-check.mjs",
     "backup": "node --no-warnings scripts/backup.mjs",
     "mis:simulator": "node --no-warnings scripts/mis-simulator.mjs",
-    "test:e2e:mis": "node scripts/e2e-mis.mjs"
+    "test:e2e:mis": "node scripts/e2e-mis.mjs",
+    "test:e2e:mobile": "node scripts/e2e-mobile.mjs"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.2.1",

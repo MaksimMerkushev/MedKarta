@@ -95,7 +95,7 @@ export default function DemoDoctorSchedule({ doctorId, branchId, planId = null, 
                       key={slot.id}
                       type="button"
                       onClick={() => onPick?.(slot)}
-                      className="rounded-lg border border-violet-200 bg-white px-1.5 py-0.5 font-semibold text-violet-700 transition-colors hover:bg-violet-50 dark:border-violet-700 dark:bg-slate-800 dark:text-violet-200"
+                      className="rounded-lg border border-violet-200 bg-white px-1.5 py-0.5 font-semibold text-violet-700 transition-colors hover:bg-violet-50 pointer-coarse:px-2.5 pointer-coarse:py-1.5 pointer-coarse:text-[13px] dark:border-violet-700 dark:bg-slate-800 dark:text-violet-200"
                       aria-label={`Записаться на ${formatDay(item.day, schedule.now?.day)}, ${slot.start}`}
                     >
                       {slot.start}
