@@ -10,7 +10,9 @@
  */
 
 export const DEMO_TIMEZONE = 'Europe/Moscow';
-const OFFSET_MS = 3 * 60 * 60 * 1000;
+/** Сдвиг Москвы от UTC — для расчётов прямо в SQL (labs/store.js). */
+export const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
+const OFFSET_MS = MOSCOW_OFFSET_MS;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
