@@ -42,10 +42,11 @@
 
 ### Тесты
 
-| Среда | Тестов | Время |
-|---|---:|---:|
-| Linux arm64, 4 vCPU, с графом | 848 | 12,9 с |
-| Linux x64, 2 vCPU, без графа | 840 | 46,7 с |
+| Среда | Коммит | Тестов | Время |
+|---|---|---:|---:|
+| macOS, Apple M1 Pro, 10 ядер, Node 22.23.3, с графом (08.12.2026) | `ed74709` | 2057 | 34,8 с |
+| Linux arm64, 4 vCPU, с графом | `d9c0de6` | 848 | 12,9 с |
+| Linux x64, 2 vCPU, без графа | `d9c0de6` | 840 | 46,7 с |
 
 `node --test` запускает файлы параллельно, поэтому время зависит от числа ядер.
 
@@ -98,15 +99,30 @@
 `gateway.outbound_blocked`, `planner.latency_ms`, `planner.usage`,
 `planner.error`, `planner.invalid_plan`, `planner.local_fallback`,
 `planner.budget_exhausted`, `policy.rejected`, `policy.rejected_final`,
-`pipeline.latency_ms`, `pipeline.booking_request`, `api.chat.busy`,
-`api.chat.shed`, `api.chat.error`, `routing.latency_ms`, `routing.failed`,
-`routing.unavailable`, `travel_times.latency_ms`, `travel_times.unavailable`,
+`planner.local_after_triage`, `planner.tokens`, `pipeline.latency_ms`,
+`pipeline.booking_request`, `triage.latency_ms`, `triage.result`,
+`triage.retry`, `triage.error`, `ner.error`, `privacy.notice`,
+`labs.assistant`, `api.chat.busy`, `api.chat.shed`, `api.chat.error`,
+`routing.latency_ms`, `routing.failed`, `routing.unavailable`,
+`travel_times.latency_ms`, `travel_times.unavailable`, `auth.login`,
+`auth.throttled`, `auth.activation`, `auth.registered`,
+`auth.register_requested`, `auth.access_link_requested`,
 `analytics.accepted`, `analytics.rejected`, `analytics.quota_exceeded`.
 
 **Статус: Partially Implemented.** Метрики собираются в памяти процесса, но
 наружу не отдаются: у экземпляра по умолчанию нет приёмника (`sink`), а
 `snapshot()` в коде нигде не вызывается — эндпоинта метрик нет
 (`internal-docs/18-known-limitations.md`).
+
+## Проверка состояния
+
+`GET /api/health` — `ok` или `degraded` без подробностей; `GET /api/health/ready`
+с `MONITOR_TOKEN` — статусы компонентов (`ok` / `error` / `off`: аккаунты,
+запись, маршрутизация, внешняя модель, резервные копии и другие) без версий и
+счётчиков, кэш 30 с ([health.js](../backend/api/health.js), примеры —
+[12-api-reference.md](12-api-reference.md#состояние-сервера-apihealth),
+подключение мониторинга — [15-deployment.md](15-deployment.md)). Метрики из
+раздела выше этот путь не отдаёт.
 
 ## История запросов
 

@@ -5,6 +5,25 @@
 или настоящими файлами `data/`, граф — синтетической решёткой или настоящим
 графом, если он есть.
 
+## Прогон 08.12.2026 (коммит `ed74709`, ветка `main`)
+
+macOS, Apple M1 Pro (10 ядер), Node 22.23.3, граф дорог есть, ключи модели
+не заданы. Команда — `node --test tests/*.test.js`.
+
+| Тестов | Прошло | Упало | Пропущено | TODO | Наборов | Время |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2057 | 2054 | 0 | 1 | 2 | 309 | 34,8 с |
+
+- Пропущен один тест — проверка QR-кода настоящим декодером OpenCV (на машине
+  нет python3 с OpenCV); набор «Сервис NER с настоящей моделью» пропущен
+  целиком — модель не загружена.
+- TODO — два сценария в `ai-scenarios.test.js`, известные ограничения разбора
+  правилами: время другого события («завтра экзамен») и название организации
+  строчными буквами.
+- `npm run lint` — без ошибок (в этом же проходе). Сквозные проверки
+  (`npm run test:e2e*`) в этом проходе **не запускались**: менялась только
+  документация.
+
 ## Прогон выпуска «Персональные данные (152-ФЗ)»
 
 26.10.2026, ветка `feature/secure-auth`, Linux x64, Node 22.23.4, Chromium
@@ -209,48 +228,88 @@ STARTTLS на учебном сервере [tests/fixtures/smtpServer.js](../te
 
 ## Состав набора
 
-Числа тестов — из прогона в среде без графа; в скобках — сколько добавляется
-при наличии графа.
+Числа тестов — из прогона 08.12.2026 на коммите `ed74709` (каждый файл
+запускался отдельно, сумма совпала с общим прогоном). Граф дорог был, поэтому
+наборы с настоящим графом входят в числа; без графа они пропускаются.
 
 | Файл | Тестов | Область |
 |---|---:|---|
-| [accounts.test.js](../tests/accounts.test.js) | 35 | кабинет: scrypt, сессии, лимиты входа, CSRF, cookie, демо-аккаунты (на коммите аудита; сейчас 42, см. выше) |
-| [admin-stats.test.js](../tests/admin-stats.test.js) | 32 | статистика: период, обезличивание адресов, счётчики, сводки, журнал за период, права (добавлен после аудита) |
+| [accounts.test.js](../tests/accounts.test.js) | 40 | кабинет: scrypt, сессии, лимиты входа, CSRF, cookie, демо-аккаунты |
+| [admin-stats.test.js](../tests/admin-stats.test.js) | 32 | статистика: период, обезличивание адресов, счётчики, сводки, журнал за период, права |
+| [admin.test.js](../tests/admin.test.js) | 27 | аккаунты, роли и админ-панель через настоящий HTTP: вход, блокировки, роли, приглашения, журнал |
+| [ai-scenarios.test.js](../tests/ai-scenarios.test.js) | 203 | сценарии понимания запросов через весь конвейер с локальной заглушкой модели; 2 помечены TODO — известные ограничения разбора |
 | [analytics.test.js](../tests/analytics.test.js) | 26 | закрытый словарь событий, журнал, квоты, отчёт |
+| [backup.test.js](../tests/backup.test.js) | 7 | резервные копии: снимок с учётом WAL, шифрование, опись, проверка, восстановление в пустой каталог, политика хранения, CLI |
 | [best-picks.test.js](../tests/best-picks.test.js) | 15 | «три лучших варианта» |
-| [booking-api.test.js](../tests/booking-api.test.js) | 5 | `/api/booking/*` и прежние `/api/demo/*`, внешний коннектор через кэш, `not_supported` (добавлен после аудита) |
-| [booking-connectors.test.js](../tests/booking-connectors.test.js) | 16 | контракт коннектора, демо-коннектор, кэш слотов (добавлен после аудита) |
-| [booking-constraints.test.js](../tests/booking-constraints.test.js) | 188 | разбор условий записи из текста: дни, часы, цена, ДМС, район, пол, стаж, согласия |
-| [booking-fuzz.test.js](../tests/booking-fuzz.test.js) | 2 | генеративная проверка: 60 сочетаний одной фразой и 60 диалогом, фиксированное зерно |
-| [boundary.test.js](../tests/boundary.test.js) | 8 | граница доверия по исходникам, заголовки безопасности, статика вне `dist/` |
+| [booking-api.test.js](../tests/booking-api.test.js) | 6 | `/api/booking/*` и прежние `/api/demo/*`, внешний коннектор через кэш, `not_supported` |
+| [booking-connectors.test.js](../tests/booking-connectors.test.js) | 16 | контракт коннектора, демо-коннектор, кэш слотов |
+| [booking-constraints.test.js](../tests/booking-constraints.test.js) | 190 | разбор условий записи из текста: дни, часы, цена, ДМС, район, пол, стаж, согласия |
+| [booking-fuzz.test.js](../tests/booking-fuzz.test.js) | 3 | генеративная проверка: 60 сочетаний одной фразой и 60 диалогом, фиксированное зерно |
+| [boundary.test.js](../tests/boundary.test.js) | 9 | граница доверия по исходникам, заголовки безопасности, статика вне `dist/` |
+| [chat-access.test.js](../tests/chat-access.test.js) | 8 | ассистент только для вошедших: пропуск `mk_ai` без id аккаунта |
+| [complaint-scrub.test.js](../tests/complaint-scrub.test.js) | 22 | модели-триажу уходят только слова о самочувствии: без места, времени, цены, страховки, работы |
 | [data-collector.test.js](../tests/data-collector.test.js) | 24 | сборщик: загрузка, разбор, очередь проверки, запрет внутренних адресов |
+| [deidentify-gaps.test.js](../tests/deidentify-gaps.test.js) | 16 | пропуски обезличивания, найденные аудитом 13.11.2026 перехватом исходящих запросов |
+| [demo-booking-client.test.js](../tests/demo-booking-client.test.js) | 5 | «Мои демо-записи» в браузере: значок, записи после сброса демо |
 | [demo-booking.test.js](../tests/demo-booking.test.js) | 16 | хранилище записи, гонки двух процессов, перезапуск, HTTP |
-| [demo-data.test.js](../tests/demo-data.test.js) | 21 (+1) | демо-набор: объём, маркировка, согласованность, детерминированность |
-| [demo-scenarios.test.js](../tests/demo-scenarios.test.js) | 79 (+5) | сценарии «текст → подбор → запись» при замороженном времени, контекст диалога, уточняющие вопросы |
+| [demo-data.test.js](../tests/demo-data.test.js) | 24 | демо-набор: объём, маркировка, согласованность, детерминированность |
+| [demo-only.test.js](../tests/demo-only.test.js) | 4 | режим «только демо» (`DEMO_ONLY=on`): ни одной реальной клиники на карте, в подборе и в ответах |
+| [demo-scenarios.test.js](../tests/demo-scenarios.test.js) | 121 | сценарии «текст → подбор → запись» при замороженном времени, контекст диалога, уточняющие вопросы |
+| [dialog-context.test.js](../tests/dialog-context.test.js) | 167 | уточняющие вопросы и контекст диалога: короткие ответы, смена темы, сброс |
 | [external-links.test.js](../tests/external-links.test.js) | 11 | ссылки в Яндекс Карты, 2ГИС, Госуслуги |
+| [health.test.js](../tests/health.test.js) | 3 | `/api/health`: только статус, `503` без подробностей, кэш |
+| [invitations.test.js](../tests/invitations.test.js) | 31 | приглашения и ссылки для смены пароля: активация, повторное использование, отзыв |
+| [labs-api.test.js](../tests/labs-api.test.js) | 9 | лаборатории по HTTP: каталог, подбор, запись и отмена, Origin и лимиты, `labs_disabled`, права админ-панели |
+| [labs-assistant.test.js](../tests/labs-assistant.test.js) | 55 | анализы в чате: разбор реплик, корзина в диалоге, неоднозначные слова, что уходит модели |
+| [labs-search.test.js](../tests/labs-search.test.js) | 7 | поиск по каталогу исследований: синонимы, регистр, опечатки |
+| [labs-store.test.js](../tests/labs-store.test.js) | 23 | хранилище и подбор лабораторий: набор, запись, гонки, смена цены, полная стоимость, натощак |
+| [load-settings.test.js](../tests/load-settings.test.js) | 15 | лимиты нагрузки и бюджет модели из админ-панели |
 | [logging.test.js](../tests/logging.test.js) | 8 | безопасный журнал и метрики |
+| [long-input.test.js](../tests/long-input.test.js) | 11 | длинный ввод не останавливает сервер: разбор только последних реплик в пределах |
+| [mail-postbox.test.js](../tests/mail-postbox.test.js) | 26 | почта через Yandex Cloud Postbox без настоящей отправки: письмо, ответы SMTP, квоты |
+| [mis-admin.test.js](../tests/mis-admin.test.js) | 3 | раздел «Интеграции»: права, секрет — только «задан», журнал |
+| [mis-integration.test.js](../tests/mis-integration.test.js) | 22 | запись через МИС на симуляторе: слоты, удержание, сверка, отказы, webhook, SSRF, жизненный цикл |
+| [monitoring.test.js](../tests/monitoring.test.js) | 7 | исходы вызовов внешней модели без текста; `/api/health/ready` — только статусы и только с токеном |
+| [ner-layer.test.js](../tests/ner-layer.test.js) | 23 | локальный слой NER: объединение с правилами, проверка ответа сервиса, fail-closed |
+| [nginx-config.test.js](../tests/nginx-config.test.js) | 4 | шаблоны `deploy/nginx`: заголовки совпадают с теми, что ставит Node |
 | [obfuscation.test.js](../tests/obfuscation.test.js) | 46 | маскировка ПДн: гомоглифы, невидимые символы, разрыв, транслит |
 | [opening-hours.test.js](../tests/opening-hours.test.js) | 6 | разбор часов работы OSM |
+| [outbound-inspector.test.js](../tests/outbound-inspector.test.js) | 5 | финальная проверка тела запроса к внешней модели: все поля, вся история |
 | [outbound-leakage.test.js](../tests/outbound-leakage.test.js) | 19 | что уходит внешней модели |
+| [personal-accounts.test.js](../tests/personal-accounts.test.js) | 5 | личные кабинеты не пересекаются: демо-записи видны только своему аккаунту |
+| [pii-hardening.test.js](../tests/pii-hardening.test.js) | 27 | усиление Privacy Gateway по итогам red-team 13.11.2026 |
+| [pii-ner-service.test.js](../tests/pii-ner-service.test.js) | 5 | локальный сервис NER с подставной моделью: только ответы о сущностях, лимиты, текст не в журнале |
+| [pii-notice.test.js](../tests/pii-notice.test.js) | 64 | предупреждение о ПДн в реплике: красное и жёлтое, что вырезается |
+| [pii-redteam-regression.test.js](../tests/pii-redteam-regression.test.js) | 37 | постоянный регрессионный набор red-team: обходы шлюза и потеря медицинского смысла |
 | [pipeline.integration.test.js](../tests/pipeline.integration.test.js) | 11 | конвейер ассистента целиком |
 | [place-list.test.js](../tests/place-list.test.js) | 9 | список врачей в одной точке карты |
 | [planner-schema.test.js](../tests/planner-schema.test.js) | 3 | JSON Schema плана для провайдера |
 | [planner-validation.test.js](../tests/planner-validation.test.js) | 18 | валидатор плана, Policy Engine, инъекции |
-| [privacy-152fz.test.js](../tests/privacy-152fz.test.js) | 31 | 152-ФЗ: документы, журнал согласий, удаление, обращения, сведения о здоровье, копии, миграция 6 → 7 |
+| [privacy-152fz.test.js](../tests/privacy-152fz.test.js) | 32 | 152-ФЗ: документы, журнал согласий, удаление, обращения, сведения о здоровье, копии, миграция 6 → 7 |
 | [privacy-audit.test.js](../tests/privacy-audit.test.js) | 49 | регрессии состязательных аудитов приватности |
-| [privacy-eval.test.js](../tests/privacy-eval.test.js) | 32 | часть размеченного набора обезличивания |
+| [privacy-context.test.js](../tests/privacy-context.test.js) | 7 | контекст диалога после обезличивания: один человек — одна метка во всех репликах |
+| [privacy-eval.test.js](../tests/privacy-eval.test.js) | 34 | часть размеченного набора обезличивания |
+| [privacy-layer-codex.test.js](../tests/privacy-layer-codex.test.js) | 33 | воспроизводимые обходы из независимого аудита 13.11.2026 |
+| [privacy-medical-meaning.test.js](../tests/privacy-medical-meaning.test.js) | 14 | медицинский смысл жалобы сохраняется после обезличивания |
 | [privacy-redaction.test.js](../tests/privacy-redaction.test.js) | 14 | замена по исходным индексам |
 | [private-data.test.js](../tests/private-data.test.js) | 22 | справочник услуг и частных клиник, покрытие ДМС, ДМС в запросе ассистенту, демо-набор на сервере |
 | [proxy-fetch.test.js](../tests/proxy-fetch.test.js) | 19 | транспорт через HTTP CONNECT и SOCKS5 |
-| [routing-coverage.test.js](../tests/routing-coverage.test.js) | 6 (+2) | рамка графа покрывает справочник; на настоящем графе — дорога у каждой точки |
+| [qr.test.js](../tests/qr.test.js) | 4 | QR-код для приложения-аутентификатора: обратное чтение матрицы; проверка декодером OpenCV пропускается без python3 с OpenCV |
+| [relative-dates.test.js](../tests/relative-dates.test.js) | 12 | «сегодня», «завтра», «в пятницу» — по московскому календарю |
+| [routing-coverage.test.js](../tests/routing-coverage.test.js) | 8 | рамка графа покрывает справочник; на настоящем графе — дорога у каждой точки |
 | [routing-snap.test.js](../tests/routing-snap.test.js) | 17 | привязка к дороге, частичные отрезки |
 | [routing.test.js](../tests/routing.test.js) | 37 | формат графа, привязка, A* против эталонного Дейкстры, профили и границы поиска, «один ко многим», разбор OSM и запрос Overpass |
 | [second-audit.test.js](../tests/second-audit.test.js) | 37 | регрессии второго аудита: закрытый словарь, номера, данные в нескольких репликах, классификатор, Token Vault, ответ модели, журнал, лимиты, часы работы, файл графа |
+| [secure-auth-audit.test.js](../tests/secure-auth-audit.test.js) | 19 | исправления аудита входа: сброс пароля при MFA, критичные действия, очередь писем |
+| [secure-auth.test.js](../tests/secure-auth.test.js) | 46 | регистрация, вход, второй фактор, защита от перебора через настоящий HTTP |
+| [security-audit-2026-11.test.js](../tests/security-audit-2026-11.test.js) | 13 | регрессии проверки безопасности 10.11.2026 |
 | [sprint1-scenario.test.js](../tests/sprint1-scenario.test.js) | 11 | потолок времени в пути из текста, детский приём, целевой запрос через конвейер, красные флаги |
+| [symptom-triage.test.js](../tests/symptom-triage.test.js) | 49 | триаж жалоб внешней моделью: профиль по симптомам, уточняющий вопрос, что уходит |
 | [third-audit.test.js](../tests/third-audit.test.js) | 37 | регрессии третьего аудита: перебор в регулярных выражениях, адрес клиента, красные флаги |
 | [token-vault.test.js](../tests/token-vault.test.js) | 6 | Token Vault: изоляция, TTL |
-| [travel-times.test.js](../tests/travel-times.test.js) | 8 | `/api/travel-times` |
-| **Итого** | **840 (+8)** | |
+| [travel-times.test.js](../tests/travel-times.test.js) | 11 | `/api/travel-times` |
+| [turn-roles.test.js](../tests/turn-roles.test.js) | 32 | роли частей реплики: что считается условием записи и что уходит модели |
+| **Итого** | **2057** | 75 файлов |
 
 ## Как устроены тесты
 
@@ -277,16 +336,23 @@ npm run test:security                    # оба прогона подряд
 node --test tests/demo-scenarios.test.js # один файл
 npm run eval:privacy                     # полный размеченный набор (~минута)
 npm run lint
-npm run test:e2e                         # сквозные проверки: админ-панель, вход и приглашения, регистрация и письма (нужны dist/ и Playwright)
+npm run test:e2e                         # сквозные проверки подряд: админ-панель, вход, регистрация, ассистент, предупреждение о ПДн, лаборатории, МИС (нужны dist/ и Playwright)
 npm run test:e2e:auth                    # вход, второй фактор, приглашения: 375/768/1440, клавиатура, reduced motion
 npm run test:e2e:register                # регистрация, восстановление, смена email, TOTP — с учебным SMTP-сервером
-npm run test:e2e:mobile                  # телефоны 320/360/375: без прокрутки вбок, шапки, кнопки под палец, часы работы
+npm run test:e2e:assistant               # ассистент: условия из текста, смена темы, запись из чата (375 и 1440 px)
+npm run test:e2e:privacy                 # предупреждение о персональных данных: API и браузер
+npm run test:e2e:labs                    # лаборатории: корзина, подбор, запись и отмена, «Мои записи», ассистент, 103/112
+npm run test:e2e:mis                     # запись через МИС на симуляторе: удержание, сверка, отмена, webhook (MOCK)
+npm run test:e2e:mobile                  # телефоны 320/360/375: без прокрутки вбок, шапки, кнопки под палец, часы работы; в test:e2e не входит
+npm run ai:eval                          # понимание запросов на сценариях, заглушка модели, без сети
+npm run ai:diagnose                      # путь сообщения через систему, режим mock
+npm run labs:diagnose                    # то же для лабораторий, режим mock
 node --test tests/secure-auth.test.js    # регистрация, MFA, защита входа, почта, миграция
 node --test tests/secure-auth-audit.test.js  # исправления аудита: сброс пароля при MFA, критичные действия, очередь писем и перезапуск, UV
 ```
 
 Сквозные проверки поднимают сервер сами — на временной базе, на
-`localhost` (ключи доступа WebAuthn не работают на IP-адресе), с
+`localhost` (порт — `E2E_PORT`, у каждого скрипта свой по умолчанию) (ключи доступа WebAuthn не работают на IP-адресе), с
 `MFA_SECRET_KEY` на один прогон. Ключ доступа — виртуальный (WebAuthn через
 протокол отладки Chromium: настоящая церемония в браузере, ключ в памяти
 теста), коды TOTP вычисляются из секрета, показанного на странице, письма
@@ -315,12 +381,17 @@ node --test tests/secure-auth-audit.test.js  # исправления аудит
 - **Интерфейс.** Модульных тестов React-компонентов в репозитории нет;
   тестами покрыты чистые модули фронтенда (`bestPicks.js`, `placeList.js`,
   `externalMaps.js`, `booking.js`, `shared/qr.js`), а вход, второй фактор,
-  регистрация, приглашения, профиль и админ-панель — сквозными проверками
-  `npm run test:e2e` в браузере (Chromium; Firefox и Safari не проверялись). Карта, ассистент и запись в e2e не
-  входят.
+  регистрация, приглашения, профиль, админ-панель, ассистент с записью из
+  чата, предупреждение о ПДн, лаборатории, запись через симулятор МИС и
+  телефонная вёрстка — сквозными проверками `npm run test:e2e*` в браузере
+  (только Chromium; Firefox и Safari не проверялись). Карта как таковая
+  (маркеры, кластеры, маршрут на карте) отдельно не проверяется.
+- **Настоящая МИС.** Слой интеграций проверен только на симуляторе с
+  вымышленным API ([20-mis-integrations.md](20-mis-integrations.md)).
 - **Настоящая модель.** Качество плана реальной модели не проверяется —
   везде заглушка; для ручной проверки есть `npm run ai:check`, `ai:bench`,
-  `ai:trace` ([06-ai-assistant.md](06-ai-assistant.md)).
+  `ai:trace` ([06-ai-assistant.md](06-ai-assistant.md)); `npm run ai:diagnose`
+  и `labs:diagnose` в режиме `real` — только вручную и платно.
 - **Сборка фронтенда** в `npm test` не входит.
 - **Нагрузка.** Отдельных нагрузочных тестов нет; лимиты и предохранители
   проверяются модульно.

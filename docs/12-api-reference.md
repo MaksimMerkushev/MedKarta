@@ -8,7 +8,9 @@ charset=utf-8`); ответы API не кешируются (`Cache-Control: no-
 ## Как получены примеры
 
 Примеры ниже — **реальные ответы** сервера на коммите `d9c0de6`, снятые при
-аудите вспомогательным скриптом. Конфигурация: `DEMO_DATA=on`,
+аудите вспомогательным скриптом; примеры раздела о лабораториях сняты позже,
+на `ed74709` (условия — в самом разделе), а пример `/api/health/ready` —
+вид ответа по коду, а не снятый ответ. Конфигурация: `DEMO_DATA=on`,
 `DEMO_NOW=2026-10-12T12:00:00+03:00`, `ANALYTICS=off`, ключ модели не задан
 (ответы ассистента — локальный планировщик), граф дорог загружен. Длинные
 массивы сокращены (`…`), одноразовые токены заменены на `<holdToken>`,
@@ -47,10 +49,21 @@ OpenAPI-спецификация не приводится: запросы `/api
 | POST | `/api/booking/hold`, `/api/booking/release` | удержание слота | [demoBooking.js](../backend/api/demoBooking.js) |
 | POST | `/api/booking/bookings`, `/api/booking/bookings/cancel`, `/api/booking/bookings/lookup` | запись, отмена, статус | [demoBooking.js](../backend/api/demoBooking.js) |
 | GET | `/api/booking/bookings/mine` | записи вошедшего пользователя | [demoBooking.js](../backend/api/demoBooking.js) |
+| GET | `/api/labs/catalog`, `/api/labs/tests/:code`, `/api/labs/labs`, `/api/labs/labs/:id`, `/api/labs/branches/:id` | лаборатории: каталог, исследование, лаборатории, филиал | [labs.js](../backend/api/labs.js) |
+| POST | `/api/labs/quote` | подбор лаборатории для корзины исследований | [labs.js](../backend/api/labs.js) |
+| GET | `/api/labs/slots` | расписание филиала | [labs.js](../backend/api/labs.js) |
+| POST | `/api/labs/bookings`, `/api/labs/bookings/cancel`, `/api/labs/bookings/lookup` | демо-запись в лабораторию, отмена, статус | [labs.js](../backend/api/labs.js) |
+| GET | `/api/labs/bookings/mine` | записи в лаборатории вошедшего пользователя | [labs.js](../backend/api/labs.js) |
+| POST | `/api/integrations/:id/webhook` | события от МИС клиники (только при `MIS_INTEGRATIONS=on`) | [integrations.js](../backend/api/integrations.js) |
+| GET, HEAD | `/api/health` | жив ли сервер и его база | [health.js](../backend/api/health.js) |
+| GET, HEAD | `/api/health/ready` | готовность компонентов для мониторинга (только с токеном `MONITOR_TOKEN`) | [health.js](../backend/api/health.js) |
 
-Неизвестный путь под `/api/` — `404 {"error":"Not found"}`. `/api/me/*` и
-`/api/admin/*` — единственные маршруты с параметрами в пути (`:id` —
-`[A-Za-z0-9_-]{1,64}`), их сопоставляет [router.js](../backend/http/router.js).
+Неизвестный путь под `/api/` — `404 {"error":"Not found"}`. Маршруты с
+параметрами в пути — `/api/me/*`, `/api/admin/*`, `/api/labs/*` и
+`/api/integrations/*`; параметр — только `[A-Za-z0-9_-]{1,64}`, их
+сопоставляет [router.js](../backend/http/router.js) (webhook — собственным
+выражением в [integrations.js](../backend/api/integrations.js)). Остальные
+пути сопоставляются точно.
 
 ## Общие правила
 
@@ -326,6 +339,32 @@ Content-Type: application/json
 | `booking` | демо-запись включена и доступен `node:sqlite` |
 | `publicClinics` | показывать государственные учреждения (в демо по умолчанию `false`) |
 | `settings` | настройки из админ-панели с пометкой «публичная»: название, контакты поддержки, текст о технических работах (`null` — выключено), ассистент включён; `null`, если база аккаунтов недоступна |
+
+---
+
+## Состояние сервера: /api/health
+
+[health.js](../backend/api/health.js). Только `GET` и `HEAD`, иначе `405`.
+
+**`GET /api/health`** — для внешней проверки работоспособности, без
+авторизации. Наружу — только статус, без версий, путей и счётчиков:
+`200 {"status":"ok"}` или `503 {"status":"degraded"}`, если база аккаунтов
+недоступна или проверка не уложилась в 3 с. Результат кэшируется на 5 с.
+
+**`GET /api/health/ready`** — готовность компонентов для мониторинга. Только с
+заголовком `Authorization: Bearer <MONITOR_TOKEN>`: если `MONITOR_TOKEN` не
+задан — `404`, неверный токен — `401`. Ответ кэшируется на 30 с; вид ответа
+(по коду [health.js](../backend/api/health.js) и
+[systemInfo.js](../backend/api/systemInfo.js), не снятый с сервера):
+
+```json
+{ "status": "ok", "components": { "backend": "ok", "accounts": "ok", "mail": "off", "booking": "ok", "routing": "ok", "ai": "off", "backups": "off", "…": "…" } }
+```
+
+Статус компонента — `ok`, `error` или `off`. `503 degraded` — если `error` у
+базы аккаунтов, демо-записи, графа дорог, внешней модели (когда она
+настроена) или резервных копий (когда задан `BACKUP_DIR`: последняя копия
+старше 26 часов или её нет).
 
 ---
 
@@ -624,9 +663,12 @@ Set-Cookie: __Host-mk_sid=<token>; Path=/; HttpOnly; Secure; SameSite=Lax; Max-A
 
 ## Запись: /api/booking/*
 
-Пока единственный коннектор записи — демо, поэтому API работает только при
-`DEMO_DATA=on`, иначе `404 {"error":"Демо-запись выключена.","code":"demo_disabled"}`.
-Тело — до 16 КБ. Логика — [11-demo-booking.md](11-demo-booking.md).
+API записи работает только при `DEMO_DATA=on`, иначе
+`404 {"error":"Демо-запись выключена.","code":"demo_disabled"}`. Слоты и
+записи демо-клиник обслуживает демо-коннектор; при `MIS_INTEGRATIONS=on`
+клиники с подключённой МИС идут через её коннектор — сейчас это только
+симулятор ([20-mis-integrations.md](20-mis-integrations.md)). Тело — до 16 КБ.
+Логика — [11-demo-booking.md](11-demo-booking.md).
 
 Прежние пути `/api/demo/*` (`/api/demo/search`, `/api/demo/bookings` и т. д.)
 отвечают так же, с теми же лимитами: ими пользуются вкладки, открытые со
@@ -807,4 +849,191 @@ Set-Cookie: __Host-mk_sid=<token>; Path=/; HttpOnly; Secure; SameSite=Lax; Max-A
 **Коды ошибок записи** (`{error, code}`): `bad_request` 400;
 `slot_not_found`, `booking_not_found` 404; `slot_taken`, `slot_held`,
 `slot_unavailable`, `slot_past`, `slot_conflict`, `idempotency_conflict` 409;
-`not_supported` 409 — коннектор клиники этого не умеет (у демо не бывает).
+`not_supported` 409 — коннектор клиники этого не умеет (у демо не бывает);
+`integration_error` 502 и `integration_unavailable` 503 — отказ или
+недоступность МИС клиники. У записей через МИС кроме `CONFIRMED` и
+`CANCELLED` бывают статусы `PENDING` («статус уточняется») и `FAILED`
+(«не удалось подтвердить запись»); подтверждённой интерфейс считает только
+`CONFIRMED`.
+
+---
+
+## Лаборатории: /api/labs/*
+
+[labs.js](../backend/api/labs.js). Работает только при `DEMO_DATA=on` и
+`LABS≠off`, иначе `404 {"error":"Раздел лабораторий выключен.","code":"labs_disabled"}`.
+Все данные — вымышленные, в каждом ответе `demo: true` и `disclaimer`. Логика —
+[19-laboratories.md](19-laboratories.md).
+
+Изменяющие запросы (`POST`) — только JSON с того же `Origin`
+(`Sec-Fetch-Site`), иначе `403 csrf`; тело — до 16 КБ. Лимиты на адрес:
+чтение — 600 за 5 минут, подбор — 120, отмена и просмотр по коду — 60,
+запись — 10 за 15 минут; сверх — `429 rate_limited` с `Retry-After`.
+
+Примеры ниже сняты на коммите `ed74709` вызовом сервиса с временной базой и
+временем `2026-12-09T09:00:00+03:00`; токен отмены заменён на `<cancelToken>`.
+
+| Метод и путь | Параметры или тело | Ответ |
+|---|---|---|
+| `GET /api/labs/catalog` | — | `{categories, biomaterials, tests, labs, branches, preparationNote}`; у исследования — синонимы, биоматериал, «натощак», минимальная цена, самый короткий срок, число лабораторий и филиалов |
+| `GET /api/labs/tests/:code` | — | `{test, preparationNote, labs: [{id, name, minPrice, maxPrice, turnaroundText, branches}], demoResults}`; нет такого — `404 test_not_found` |
+| `GET /api/labs/labs` | — | `{labs: [{…, branchesCount, testsCount, branches: [{id, name, address, lat, lng, hours, osmId}]}]}` |
+| `GET /api/labs/labs/:id` | — | `{lab, branches (с процедурами), tests (с ценами от и до)}`; `404 lab_not_found` |
+| `GET /api/labs/branches/:id` | — | `{branch, lab, fees, offerings}`; `404 branch_not_found` |
+| `POST /api/labs/quote` | `{"request": {…}}` или сам запрос | подбор — ниже; неверный запрос — `400` с `status: "invalid"` и `errors` |
+| `GET /api/labs/slots` | `?branchId&from=ГГГГ-ММ-ДД&days=1–30&tests=КОД,КОД` | `{timezone, now, window, branch, slots, quote}`; `quote` — стоимость корзины `tests` в этом филиале или `null` |
+| `POST /api/labs/bookings` | `{branchId, slotId, tests, idempotencyKey, expectedTotal}` | `201 {booking}`; повтор с тем же ключом — `200`, `repeated: true` |
+| `POST /api/labs/bookings/cancel` | `{number, cancelToken}` | `{booking, slotReleased, alreadyCancelled}`; неверная пара — `404 booking_not_found` |
+| `POST /api/labs/bookings/lookup` | `{items: [{number, cancelToken}]}` до 20 | `{bookings}`; неизвестная пара — `{number, found: false}` |
+| `GET /api/labs/bookings/mine` | — | записи вошедшего пользователя, до 50, с `cancelToken`; без входа — `401` |
+
+### POST /api/labs/quote
+
+Поля запроса — таблица в [19-laboratories.md](19-laboratories.md#подбор-корзины).
+
+```json
+{ "tests": ["CBC_DIFF", "FERRITIN"], "date": { "kind": "tomorrow" }, "timeOfDay": "morning", "maxTotalPrice": 2000 }
+```
+
+Ответ (сокращён: один вариант из 24, один слот из 25):
+
+```json
+{
+  "status": "ok",
+  "total": 24,
+  "funnel": { "branches": 24, "complete": 24, "price": 24, "turnaround": 24, "travel": 24, "slots": 24 },
+  "options": [
+    {
+      "branch": { "id": "lab-eritro-urmanche", "name": "Эритро · Баки Урманче", "…": "…" },
+      "lab": { "id": "lab-eritro", "name": "Эритро" },
+      "lines": [
+        { "kind": "test", "code": "CBC_DIFF", "name": "Общий анализ крови с лейкоцитарной формулой", "price": 470, "turnaroundHours": 30, "priceDate": "2026-11-01", "conditions": null },
+        { "kind": "test", "code": "FERRITIN", "name": "Ферритин", "price": 530, "turnaroundHours": 30, "priceDate": "2026-11-01", "conditions": null }
+      ],
+      "fees": [{ "kind": "fee", "feeKind": "venous_blood", "name": "Взятие крови из вены", "price": 180 }],
+      "testsTotal": 1000,
+      "feesTotal": 180,
+      "total": 1180,
+      "currency": "RUB",
+      "turnaroundText": "через 1 день",
+      "readyAt": "2026-12-11T10:10:00.000Z",
+      "travel": null,
+      "slots": [
+        { "id": "lab-eritro-urmanche-20261210-0710", "day": "2026-12-10", "start": "07:10", "end": "07:20", "capacity": 2, "free": 1, "bookable": true, "past": false, "…": "…" }
+      ],
+      "slotsCount": 25,
+      "badges": ["cheapest"]
+    }
+  ],
+  "partial": [],
+  "cheapestComplete": 1180,
+  "blockedBy": null,
+  "notes": ["В корзине есть анализы натощак — показываю время до 12:00."],
+  "overlaps": [],
+  "comparisonScope": "Сравнение среди 24 демо-филиалов МедКарты — не по всему городу.",
+  "…": "…"
+}
+```
+
+`status: "empty"` — вариантов нет, `blockedBy` называет условие, которое
+отсекло всё: `missing`, `price`, `turnaround`, `travel`, `slots`, `no_slots`.
+
+### POST /api/labs/bookings
+
+```json
+{ "branchId": "lab-eritro-urmanche", "slotId": "lab-eritro-urmanche-20261210-0710", "tests": ["CBC_DIFF", "FERRITIN"], "idempotencyKey": "<16–80 символов [A-Za-z0-9_-]>", "expectedTotal": 1180 }
+```
+
+```json
+{
+  "booking": {
+    "number": "LAB-091226-GT49M",
+    "status": "CONFIRMED",
+    "demo": true,
+    "total": 1180,
+    "currency": "RUB",
+    "createdAt": "2026-12-09T06:00:00.000Z",
+    "cancelledAt": null,
+    "cancelledBy": null,
+    "slot": { "id": "lab-eritro-urmanche-20261210-0710", "day": "2026-12-10", "start": "07:10", "free": 0, "bookable": false, "…": "…" },
+    "branch": { "id": "lab-eritro-urmanche", "name": "Эритро · Баки Урманче", "address": "улица Баки Урманче, 7, Казань", "…": "…" },
+    "lab": { "id": "lab-eritro", "name": "Эритро" },
+    "tests": [{ "code": "CBC_DIFF", "name": "Общий анализ крови с лейкоцитарной формулой", "price": 470, "turnaroundHours": 30 }, { "code": "FERRITIN", "…": "…" }],
+    "fees": [{ "kind": "venous_blood", "name": "Взятие крови из вены", "price": 180 }],
+    "readyInHours": 30,
+    "cancelToken": "<cancelToken>",
+    "repeated": false,
+    "owned": false
+  }
+}
+```
+
+**Коды ошибок** (`{error, code}`): `bad_request`, `validation` 400;
+`branch_not_found`, `slot_not_found`, `booking_not_found`, `test_not_found`,
+`lab_not_found` 404; `slot_past`, `slot_full`, `test_unavailable`,
+`price_changed` (сумма изменилась — в тексте новая), `idempotency_conflict`
+409.
+
+### Лаборатории в админ-панели
+
+Общие правила админ-панели (сессия, второй фактор, лимит, лишние поля) — как
+в разделе [«Админ-панель»](#админ-панель-apiadmin). Изменения пишутся в журнал
+действий; устаревшая `version` — `409 version_conflict`. Раздел выключен —
+`404 labs_disabled`.
+
+| Метод и путь | Разрешение | Тело или параметры | Ответ |
+|---|---|---|---|
+| `GET /api/admin/labs` | `labs.view` | — | `{labs, stats, demo}` — и выключенные |
+| `POST /api/admin/labs` | `labs.manage` | поля лаборатории | лаборатория; занятое название или id — `409 conflict` |
+| `PATCH /api/admin/labs/:id` | `labs.manage` | изменяемые поля и `version` | лаборатория |
+| `GET /api/admin/labs/branches` | `labs.view` | `?labId` | `{branches}` с процедурами |
+| `POST /api/admin/labs/branches` | `labs.manage` | поля филиала, `labId`; координаты — в пределах Казани | филиал |
+| `PATCH /api/admin/labs/branches/:id` | `labs.manage` | изменяемые поля и `version`; новое расписание пересоздаёт будущие пустые слоты | филиал |
+| `GET /api/admin/labs/branches/:id/offerings` | `labs.view` | — | `{branch, offerings, fees}` |
+| `PUT /api/admin/labs/branches/:id/offerings/:code` | `labs.manage` | `{price, available, turnaroundHours, conditions, priceDate}` | предложение; в журнал — прежняя и новая цена |
+| `DELETE /api/admin/labs/branches/:id/offerings/:code` | `labs.manage` | `{}` | `{removed}` |
+| `PUT /api/admin/labs/branches/:id/fees/:kind` | `labs.manage` | `{price}`; `null` — филиал не принимает этот биоматериал | `{fee}` |
+| `GET /api/admin/labs/tests` | `labs.view` | — | `{tests}` с синонимами |
+| `POST /api/admin/labs/tests` | `labs.manage` | поля исследования; `code` — `[A-Z0-9_]{2,40}` | исследование; занятый код — `409 conflict` |
+| `PATCH /api/admin/labs/tests/:code` | `labs.manage` | изменяемые поля и `version` | исследование |
+| `GET /api/admin/labs/bookings` | `labs.bookings` | `?status=CONFIRMED\|CANCELLED&labId&from&to&page&pageSize` (до 200) | `{items, total, page, pageSize}` — без аккаунтов и токенов |
+| `POST /api/admin/labs/bookings/:number/cancel` | `labs.bookings` | `{}` | запись, `slotReleased`; отмена с пометкой `admin` |
+
+---
+
+## Интеграции с МИС: /api/integrations/*
+
+Слой записи через МИС клиники — [20-mis-integrations.md](20-mis-integrations.md).
+Сейчас работает только с симулятором; без `MIS_INTEGRATIONS=on` адресов нет
+(`404`).
+
+### POST /api/integrations/:id/webhook
+
+[integrations.js](../backend/api/integrations.js). Запрос приходит от
+сервера МИС, а не из браузера: вместо проверки `Origin` — подпись, её
+проверяет адаптер этой МИС. `:id` — `[a-z][a-z0-9-]{1,39}`. Сырое тело — до
+64 КБ, 120 запросов за 5 минут с адреса.
+
+| Ответ | Когда |
+|---|---|
+| `200 {"ok": true, "duplicate": false}` | событие принято и применено |
+| `200 {"ok": true, "duplicate": true}` | событие с этим id уже было — не применяется повторно |
+| `400` | тело не прочитано или не разобрано |
+| `401` | подпись не прошла |
+| `404` | слой выключен, интеграции нет или она не принимает webhook |
+| `405` | метод не `POST` |
+| `413` | тело больше 64 КБ |
+| `429` | лимит |
+
+### Интеграции в админ-панели
+
+| Метод и путь | Разрешение | Тело | Ответ |
+|---|---|---|---|
+| `GET /api/admin/integrations` | `integrations.view` | — | `{enabled, flags, integrations: [{id, clinicId, misType, title, enabled, status, running, secretSet, lastSyncAt, stats}]}`; слой выключен — `enabled: false` и пустой список |
+| `GET /api/admin/integrations/:id` | `integrations.view` | — | то же и `config` (только origin адреса и возможности), `catalog` (сколько филиалов, врачей, услуг), последние 10 синхронизаций и 50 событий |
+| `POST /api/admin/integrations/:id/test` | `integrations.manage` | `{}` | `{ok, ms, errorCode}` — лёгкий запрос к МИС |
+| `POST /api/admin/integrations/:id/sync` | `integrations.manage` | `{}` | `{ok, counts, errorCode}`; интеграция не запущена — `409 not_running` |
+
+Секрет не возвращается никогда: `secretSet` — задана ли переменная
+окружения. Проверка, синхронизация и попытка без права пишутся в журнал
+действий; слой выключен — подробности `404 disabled`.
