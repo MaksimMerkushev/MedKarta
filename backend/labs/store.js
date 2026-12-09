@@ -27,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { createRandom } from '../demo/random.js';
-import { addDays, isDay, minutesOf, moscowDay, moscowMoment, moscowParts, timeOf, weekdayOf } from '../demo/time.js';
+import { addDays, isDay, minutesOf, MOSCOW_OFFSET_MS, moscowDay, moscowMoment, moscowParts, timeOf, weekdayOf } from '../demo/time.js';
 import { BIOMATERIAL_KINDS, BIOMATERIALS, buildLabSeed, CATEGORY_IDS, DEMO_RESULTS, LAB_CATALOG_VERSION, TESTS } from './catalog.js';
 
 export const LAB_WINDOW_DAYS = 30;
@@ -499,6 +499,8 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
     statements.addDay.run(branchRow.id, day, at);
   };
 
+  let windowReadyFor = null;
+
   /** Достраивает окно расписания на windowSize дней от «сегодня» по Москве. */
   const ensureWindow = (at = now()) => {
     const today = moscowDay(at);
@@ -515,6 +517,17 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
     statements.purgeOldSlots.run(cutoff);
     statements.purgeOldDays.run(cutoff);
     statements.forgetPastOwners.run(addDays(today, -LAB_OWNER_RETENTION_DAYS));
+    windowReadyFor = today;
+  };
+
+  /*
+   * Подбор и расписание проверяют окно раз в московские сутки, а не на каждый
+   * запрос: проверка — запрос к базе на каждый день окна и филиал плюс три
+   * DELETE. Правки филиалов (новый, включён, часы приёма) и сброс демо
+   * сбрасывают отметку. Явный вызов ensureWindow() проверяет всегда.
+   */
+  const ensureWindowToday = (at = now()) => {
+    if (windowReadyFor !== moscowDay(at)) ensureWindow(at);
   };
 
   const slotView = (row, at) => {
@@ -527,32 +540,67 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
     };
   };
 
+  /*
+   * Свободные места — запросом на каждый филиал по индексу (branch_id, start_at):
+   * SQLite идёт по времени и останавливается, набрав нужное число мест. Раньше
+   * сюда приходили все свободные места филиалов за 30 дней (десятки тысяч строк
+   * в демо), для каждого считалось московское время, а подбор показывал по
+   * четыре на филиал: на сервере это была основная нагрузка подбора анализов.
+   * Минута суток по Москве — (start_at + сдвиг) / 60000 по модулю 1440, то же,
+   * что moscowParts(start_at).minutes; сдвиг — константа, не ввод пользователя.
+   * Дни — JSON-массивом в json_each: текст запроса один, подготавливается один раз.
+   */
+  const MOSCOW_MINUTE = `((s.start_at + ${MOSCOW_OFFSET_MS}) / 60000) % 1440`;
+  const FREE_SLOT = `s.branch_id = ? AND s.start_at > ? AND s.day IN (SELECT value FROM json_each(?))
+    AND s.blocked = 0 AND s.taken + s.booked < s.capacity AND ${MOSCOW_MINUTE} >= ? AND ${MOSCOW_MINUTE} < ?`;
+  let slotQueries = null;
+  const freeSlotQueries = () => {
+    slotQueries ||= {
+      first: db.prepare(`SELECT s.* FROM lab_slots s WHERE ${FREE_SLOT} ORDER BY s.start_at LIMIT ?`),
+      count: db.prepare(`SELECT COUNT(*) AS count FROM (SELECT 1 FROM lab_slots s WHERE ${FREE_SLOT} LIMIT ?)`),
+    };
+    return slotQueries;
+  };
+  const freeSlotArgs = ({ days, fromTime, toTime, at }) => [at, JSON.stringify(days), fromTime ? minutesOf(fromTime) : 0, toTime ? minutesOf(toTime) : 24 * 60];
+
   /**
    * Свободные места филиалов на дни и в окне времени.
    * @returns {Map<string, object[]>} филиал → слоты по времени
    */
   const freeSlots = ({ branchIds, days, fromTime = null, toTime = null, at = now(), limitPerBranch = 200 }) => {
-    ensureWindow(at);
+    ensureWindowToday(at);
+    if (!branchIds.length || !days.length) return new Map();
+    const args = freeSlotArgs({ days, fromTime, toTime, at });
+    const lists = [];
+    for (const branchId of new Set(branchIds)) {
+      const rows = freeSlotQueries().first.all(branchId, ...args, limitPerBranch);
+      if (rows.length) lists.push([branchId, rows.map((row) => slotView(row, at))]);
+    }
+    // Как и раньше: филиалы — по времени их первого свободного места.
+    return new Map(lists.sort((a, b) => a[1][0].startAt.localeCompare(b[1][0].startAt)));
+  };
+
+  /**
+   * Для подбора: первые show свободных мест филиала и их число (не больше
+   * limitPerBranch — как длина списка у freeSlots, чтобы ответ не изменился).
+   * @returns {Map<string, { slots: object[], count: number }>}
+   */
+  const slotSummary = ({ branchIds, days, fromTime = null, toTime = null, at = now(), show = 4, limitPerBranch = 200 }) => {
+    ensureWindowToday(at);
     const result = new Map();
     if (!branchIds.length || !days.length) return result;
-    const from = fromTime ? minutesOf(fromTime) : 0;
-    const to = toTime ? minutesOf(toTime) : 24 * 60;
-    const rows = db.prepare(`SELECT * FROM lab_slots WHERE branch_id IN (${branchIds.map(() => '?').join(',')})
-      AND day IN (${days.map(() => '?').join(',')}) AND start_at > ? AND blocked = 0 AND taken + booked < capacity ORDER BY start_at`)
-      .all(...branchIds, ...days, at);
-    for (const row of rows) {
-      const minute = minutesOf(moscowParts(row.start_at).time);
-      if (minute < from || minute >= to) continue;
-      if (!result.has(row.branch_id)) result.set(row.branch_id, []);
-      const list = result.get(row.branch_id);
-      if (list.length < limitPerBranch) list.push(slotView(row, at));
+    const args = freeSlotArgs({ days, fromTime, toTime, at });
+    const queries = freeSlotQueries();
+    for (const branchId of new Set(branchIds)) {
+      const rows = queries.first.all(branchId, ...args, Math.min(show, limitPerBranch));
+      if (rows.length) result.set(branchId, { slots: rows.map((row) => slotView(row, at)), count: queries.count.get(branchId, ...args, limitPerBranch).count });
     }
     return result;
   };
 
   /** Расписание филиала по дням: все слоты с числом свободных мест. */
   const branchSchedule = ({ branchId, fromDay, toDay, at = now() }) => {
-    ensureWindow(at);
+    ensureWindowToday(at);
     return statements.slotsOfBranch.all(branchId, fromDay, toDay).map((row) => slotView(row, at));
   };
 
@@ -830,6 +878,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
     if (typeof labId !== 'string' || !statements.lab.get(labId)) throw new LabError('validation', 'Укажите лабораторию.');
     const fields = branchFields(input, { partial: false });
     const id = typeof input?.id === 'string' && ID.test(input.id) ? input.id : `${labId}-${randomBytes(3).toString('hex')}`;
+    windowReadyFor = null;
     return immediate(() => {
       if (statements.branch.get(id)) throw new LabError('conflict', 'Филиал с таким id уже есть.', 409);
       insertBranch.run(id, labId, fields.name, fields.address, fields.district, fields.lat, fields.lng, fields.phone, fields.hours_json, fields.collection_json,
@@ -841,6 +890,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
 
   const updateBranch = (id, input, at = now()) => {
     const fields = branchFields(input || {}, { partial: true });
+    windowReadyFor = null;
     return immediate(() => {
       bump('lab_branches', id, input?.version);
       updateTable('lab_branches', id, fields, at);
@@ -945,6 +995,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
 
   /** Сброс демо: удаляет всё и заполняет исходным набором. */
   const reset = (at = now()) => {
+    windowReadyFor = null;
     immediate(() => {
       db.exec(`DELETE FROM lab_booking_items; DELETE FROM lab_bookings; DELETE FROM lab_slots; DELETE FROM lab_days; DELETE FROM lab_demo_results;
         DELETE FROM lab_offerings; DELETE FROM lab_fees; DELETE FROM lab_branches; DELETE FROM laboratories; DELETE FROM lab_test_synonyms; DELETE FROM lab_tests;`);
@@ -965,7 +1016,7 @@ export const createLabStore = ({ DatabaseSync, file, now = () => Date.now(), see
   return Object.freeze({
     kind: 'sqlite',
     listLabs, getLab, listBranches, getBranch, listTests, getTest, synonymIndex, branchOfferings, testOfferings, branchFees, snapshot, demoResults,
-    ensureWindow, freeSlots, branchSchedule, getSlot, priceLines,
+    ensureWindow, freeSlots, slotSummary, branchSchedule, getSlot, priceLines,
     book, cancel, adminCancel, lookup, listForAccount, accountBookings, forgetAccount, listBookings,
     createLab, updateLab, createBranch, updateBranch, createTest, updateTest, upsertOffering, deleteOffering, setFee,
     reset, stats,

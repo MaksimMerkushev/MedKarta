@@ -175,12 +175,12 @@ export const createLabQuote = ({ store, getEngine = async () => null, now = () =
 
     // Время: в выбранные дни и часы; натощак — до полудня, если часы не названы.
     const slotTo = toTime || (fasting && !timeAsked ? FASTING_UNTIL : null);
-    const slots = store.freeSlots({ branchIds: candidates.map((entry) => entry.branch.id), days, fromTime, toTime: slotTo, at });
+    const slots = store.slotSummary({ branchIds: candidates.map((entry) => entry.branch.id), days, fromTime, toTime: slotTo, at, show: SHOW_SLOTS });
     for (const entry of candidates) {
-      const list = slots.get(entry.branch.id) || [];
-      entry.slots = list.slice(0, SHOW_SLOTS);
-      entry.slotsCount = list.length;
-      const first = list[0];
+      const summary = slots.get(entry.branch.id) || { slots: [], count: 0 };
+      entry.slots = summary.slots;
+      entry.slotsCount = summary.count;
+      const first = summary.slots[0];
       entry.readyAt = first && entry.turnaroundHours ? new Date(Date.parse(first.startAt) + entry.turnaroundHours * 3600_000).toISOString() : null;
     }
     candidates = candidates.filter((entry) => entry.slotsCount > 0);
