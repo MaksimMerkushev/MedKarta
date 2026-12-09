@@ -509,8 +509,14 @@ try {
     await admin.waitForSelector('[data-testid=privacy-request-detail] >> text=В работе');
     await admin.click('[data-testid=privacy-complete]');
     await admin.fill('[data-testid=privacy-action-text]', 'Сведения об обработке направлены: см. «Мои данные» в профиле.');
-    await admin.click('[data-testid=privacy-action-submit]');
-    await admin.waitForSelector('[data-testid=privacy-request-detail] >> text=Выполнено');
+    // «text=Выполнено» ищет подстроку без учёта регистра и сразу находил подпись формы «Обращение выполнено» —
+    // тест шёл к базе раньше ответа сервера. Ждём сам ответ (журнал пишется до него) и ответ в карточке.
+    const [saved] = await Promise.all([
+      admin.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/admin\/privacy-requests\/[^/]+\/complete$/.test(new URL(response.url()).pathname)),
+      admin.click('[data-testid=privacy-action-submit]'),
+    ]);
+    expect(saved.status() === 200, `закрытие обращения: ${saved.status()}`);
+    await admin.waitForSelector('[data-testid=privacy-request-detail] >> text=Сведения об обработке направлены');
     await shot(admin, '11-privacy-request');
     await admin.keyboard.press('Escape');
     const audit = await sqlite((db) => db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action = 'privacy.request_complete'").get().count);
