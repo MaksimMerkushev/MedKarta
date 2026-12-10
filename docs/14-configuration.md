@@ -24,6 +24,9 @@
 | `ALLOWED_HOSTS` | — | список имён хоста через запятую; другие `Host` получают `403` (DNS rebinding). В production обязателен: без него — предупреждение `server.allowed_hosts_missing` при запуске и ошибка в разделе «Система» | [request.js](../backend/http/request.js), [vite.config.js](../vite.config.js) |
 | `ALLOWED_ORIGINS` | — | дополнительные доверенные `Origin` через запятую | [request.js](../backend/http/request.js) |
 | `CHAT_MAX_CONCURRENCY` | `1` | одновременных разборов запросов ассистента | [chat.js](../backend/api/chat.js) |
+| `APP_COMMIT` или `GIT_COMMIT` | из `.git`, если он есть | коммит, который показывает раздел «Система» админ-панели; задаётся при выкладке | [systemInfo.js](../backend/api/systemInfo.js) |
+| `MONITOR_TOKEN` | — | токен для `GET /api/health/ready` (`Authorization: Bearer …`); не задан — адреса нет (`404`). Секрет | [health.js](../backend/api/health.js) |
+| `BACKUP_DIR` | — | каталог резервных копий: по `LATEST.json` раздел «Система» и `/api/health/ready` следят за свежестью копий (старше 26 часов — ошибка) | [systemInfo.js](../backend/api/systemInfo.js), [backup.js](../backend/ops/backup.js) |
 
 ## Внешняя модель
 
@@ -34,6 +37,7 @@
 | `AI_MODEL` | `gpt-5.4-mini` | имя модели | [pipeline.js](../backend/pipeline.js) |
 | `AI_SYMPTOM_TRIAGE` | включён | `off` — жалобы только локально: модель-триаж (врач по симптомам и уточняющий вопрос) не вызывается | [policies.js](../backend/privacy/policies.js), [triage.js](../backend/planner/triage.js) |
 | `AI_TRIAGE_MODEL` | `AI_MODEL` | модель для триажа жалоб | [pipeline.js](../backend/pipeline.js) |
+| `AI_LAB_MODEL` | `AI_TRIAGE_MODEL` | модель для названий анализов вне каталога ([19-laboratories.md](19-laboratories.md#ассистент)) | [pipeline.js](../backend/pipeline.js), [labParser.js](../backend/planner/labParser.js) |
 | `AI_REASONING_EFFORT` | не отправляется | `none`, `minimal`, `low`, `medium`, `high` | [client.js](../backend/planner/client.js) |
 | `AI_PROXY_URL` | — | `login:password@host:port`, `host:port:login:password` или `socks5://…`; ошибка в адресе выключает внешнюю модель | [proxyFetch.js](../backend/planner/proxyFetch.js) |
 | `AI_DAILY_CALL_LIMIT` | `300` | вызовов модели в сутки на процесс; значение из админ-панели («Обращений к ИИ-модели в сутки») важнее | [rateLimit.js](../backend/http/rateLimit.js) |
@@ -55,6 +59,10 @@
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | — | доступ к Upstash | [tokenVault.js](../backend/storage/tokenVault.js) |
 | `PRIVACY_CATALOG_FACILITIES` | включено | `off` — не загружать учреждения OSM в справочник ассистента | [catalog.js](../backend/privacy/catalog.js) |
 | `ALLOW_COARSE_ORIGIN` | выключено | `on` — принимать в `/api/chat` огрублённую точку (интерфейс её не шлёт) | [chat.js](../backend/api/chat.js) |
+| `PII_NER` | выключено | `on` — дополнительный локальный поиск имён и организаций нейросетью поверх правил ([07-privacy.md](07-privacy.md)); сервис запускается отдельно | [nerClient.js](../backend/privacy/nerClient.js) |
+| `PII_NER_SOCKET` или `PII_NER_PORT` | — | адрес локального сервиса: Unix-сокет или порт на `127.0.0.1` | [nerClient.js](../backend/privacy/nerClient.js), [server.mjs](../services/pii-ner/server.mjs) |
+| `PII_NER_TIMEOUT_MS` | `400` | сколько ждать ответа сервиса, 50–5000 мс | [nerClient.js](../backend/privacy/nerClient.js) |
+| `PII_NER_MODELS`, `PII_NER_MODEL_DIR`, `PII_NER_THREADS`, `PII_NER_LOW_MEMORY` | все модели, каталог сервиса, `1`, выключено | настройки самого сервиса — [services/pii-ner/README.md](../services/pii-ner/README.md) | [server.mjs](../services/pii-ner/server.mjs) |
 
 ## Маршрутизация
 
@@ -63,6 +71,7 @@
 | `ROUTING_PROVIDER` | `local` | `local`, `haversine`, `osrm` — для выбора «ближайшего» в ассистенте | [executor/routing.js](../backend/executor/routing.js) |
 | `ROUTING_GRAPH_PATH` | `data/graph/kazan.graph` | путь к графу | [engine.js](../backend/routing/engine.js) |
 | `ROUTING_OSRM_URL` | — | адрес OSRM; передаёт координаты третьей стороне | [executor/routing.js](../backend/executor/routing.js) |
+| `ROUTE_DRIVING_FACTOR` | `1.9` | во сколько раз время на машине больше, чем по разрешённой скорости (светофоры, пробки в среднем); допустимо 1–5, иначе — значение по умолчанию ([09-routing-engine.md](09-routing-engine.md)) | [engine.js](../backend/routing/engine.js) |
 | `OVERPASS_SLOW_MS` | `30000` | порог «медленного» ответа Overpass при сборке графа | [build-road-graph.mjs](../scripts/build-road-graph.mjs) |
 
 ## Демо-режим
@@ -72,6 +81,8 @@
 | `DEMO_DATA` | выключено; в `npm run dev` — `on` | демо-набор и демо-запись | [flags.js](../backend/demo/flags.js), [vite.config.js](../vite.config.js) |
 | `DEMO_BOOKING` | включено вместе с `DEMO_DATA` | `off` — выключить симуляцию записи | [flags.js](../backend/demo/flags.js) |
 | `DEMO_BOOKING_DB_PATH` | `var/demo/booking.sqlite` | файл базы демо-записи | [demoBooking.js](../backend/api/demoBooking.js) |
+| `LABS` | включено вместе с `DEMO_DATA` | `off` — выключить раздел «Лаборатории» ([19-laboratories.md](19-laboratories.md)) | [labs/service.js](../backend/labs/service.js) |
+| `LAB_DB_PATH` | `var/demo/labs.sqlite` | файл базы лабораторий | [labs/service.js](../backend/labs/service.js) |
 | `DEMO_NOW` | текущее время | «заморозить» время демо (ISO 8601); не действует при `NODE_ENV=production` | [time.js](../backend/demo/time.js) |
 | `PUBLIC_CLINICS` | в демо — скрыты | `on` — показывать государственные учреждения в демо | [flags.js](../backend/demo/flags.js) |
 | `DEMO_ONLY` | выкл. | `on` (вместе с `DEMO_DATA=on`) — только вымышленные клиники и врачи: на карте, в подборе и в ответах ассистента нет реальных клиник из OSM, реальных клиник с демо-врачами и справочника врачей; «Выключить демо» в интерфейсе нет | [flags.js](../backend/demo/flags.js) |
@@ -84,7 +95,7 @@
 | `ACCOUNTS_DB_PATH` | `var/accounts/medkarta.sqlite` | файл базы | [accountContext.js](../backend/api/accountContext.js) |
 | `OPERATOR_NOTIFIED` | выключено | `on` — оператор уведомил Роскомнадзор; без этого регистрация закрыта и при `REGISTRATION_MODE=open` | [registration.js](../backend/accounts/registration.js) |
 | `LEGAL_DRAFTS_ALLOWED` | выключено | `on` — открыть регистрацию, хотя в политике и соглашении остались метки `[ТРЕБУЕТСЯ ЗАПОЛНИТЬ ОПЕРАТОРОМ]`. **Только для тестового стенда и автотестов**: при `NODE_ENV=production` или `APP_ENV=production` не действует (privacy/13 (`internal-docs/privacy/13-operator-checklist.md`)) | [registration.js](../backend/accounts/registration.js) |
-| `BACKUP_ENCRYPTION_KEY` | — | 32 байта (base64 или hex): ключ для `npm run accounts -- backup --encrypt` и `decrypt-backup` (AES-256-GCM). Храните **отдельно** от копий и от `MFA_SECRET_KEY`; нужен только там, где делают и восстанавливают копии | [backupCrypto.js](../backend/accounts/backupCrypto.js) |
+| `BACKUP_ENCRYPTION_KEY` | — | 32 байта (base64 или hex): ключ резервных копий всех данных (`npm run backup`) и копии базы аккаунтов (`npm run accounts -- backup --encrypt`, `decrypt-backup`), AES-256-GCM. Без ключа `npm run backup -- create` копию не делает. Храните **отдельно** от копий и от `MFA_SECRET_KEY`; нужен только там, где делают и восстанавливают копии | [backupCrypto.js](../backend/accounts/backupCrypto.js), [backup.js](../backend/ops/backup.js) |
 | `REGISTRATION_MODE` | `invite_only` | `open` — регистрация по email (нужна настроенная почта), `invite_only` — аккаунты только по приглашению; другое значение — `invite_only` | [registration.js](../backend/accounts/registration.js) |
 | `MFA_SECRET_KEY` | файл `var/accounts/secrets/mfa.key` | 32 байта (base64 или hex, `openssl rand -base64 32`): шифрование секретов приложений-аутентификаторов и HMAC резервных кодов; из него же выводится ключ писем со ссылками в очереди (письма переживают перезапуск). Без переменной ключ создаётся в файле (права 600) рядом с базой. **Храните копию отдельно от базы**; смена ключа делает существующие коды недействительными, а неотправленные письма со ссылками — неотправляемыми (`key_changed`) | [secrets.js](../backend/accounts/secrets.js) |
 | `WEBAUTHN_RP_ID` | домен из `PUBLIC_BASE_URL` | домен ключей доступа (passkeys); ключ, созданный для домена, работает только на нём и его поддоменах | [mfa.js](../backend/accounts/mfa.js) |
@@ -152,6 +163,27 @@
 | `DATA_BOT_CONTACT` | — | контакт в User-Agent сборщика | [fetchSource.js](../tools/data/fetchSource.js) |
 | `DATA_BOT_UA` | — | User-Agent целиком | [fetchSource.js](../tools/data/fetchSource.js) |
 
+## Интеграции с МИС
+
+Слой записи через МИС клиники; сейчас — только симулятор
+([20-mis-integrations.md](20-mis-integrations.md)).
+
+| Переменная | По умолчанию | Что делает | Где |
+|---|---|---|---|
+| `MIS_INTEGRATIONS` | выключено | `on` — слой интеграций работает (нужна и демо-запись); без него — только демо | [runtime.js](../backend/booking/mis/runtime.js) |
+| `MIS_SIMULATOR` | выключено | `on` — разрешён адаптер симулятора; при `NODE_ENV` или `APP_ENV` = `production` не действует | [runtime.js](../backend/booking/mis/runtime.js) |
+| `REAL_BOOKING` | выключено | `on` — разрешены адаптеры настоящих МИС; их пока нет | [runtime.js](../backend/booking/mis/runtime.js) |
+| `INTEGRATIONS_DB_PATH` | `var/integrations/integrations.sqlite` | журнал интеграций | [default.js](../backend/booking/mis/default.js) |
+| `MIS_<…>`, `MIS_<…>_WEBHOOK` | — | секрет доступа к МИС и секрет подписи webhook; имя переменной записано в интеграции. Секреты | [runtime.js](../backend/booking/mis/runtime.js) |
+| `MIS_SIM_DEMO` | случайный | токен симулятора для интеграции `sim-demo` (`npm run mis:simulator`); сервер МедКарты запускается с тем же значением | [mis-simulator.mjs](../scripts/mis-simulator.mjs) |
+
+## Сквозные проверки
+
+| Переменная | По умолчанию | Что делает | Где |
+|---|---|---|---|
+| `E2E_PORT` | свой у скрипта: 4200 админ-панель, 4210 вход, 4220 регистрация, 4230 ассистент, 4240 приватность, лаборатории и телефоны, 4250 МИС | порт, на котором скрипт `scripts/e2e-*.mjs` поднимает сервер | [e2e-labs.mjs](../scripts/e2e-labs.mjs) и другие |
+| `PLAYWRIGHT_MODULE` | пакет `playwright` | путь к `playwright/index.mjs`, если Playwright установлен в другом месте | [e2e-lib.mjs](../scripts/e2e-lib.mjs), [e2e-admin.mjs](../scripts/e2e-admin.mjs), [e2e-auth.mjs](../scripts/e2e-auth.mjs) |
+
 ## Команды npm
 
 Из [package.json](../package.json):
@@ -166,11 +198,16 @@
 | `npm test` | все тесты `node --test tests/*.test.js` |
 | `npm run test:hybrid` | то же при `PRIVACY_OUTBOUND_MODE=hybrid` |
 | `npm run test:security` | оба прогона подряд |
-| `npm run test:e2e` | сквозные проверки в Chromium: админ-панель ([e2e-admin.mjs](../scripts/e2e-admin.mjs)) и вход с приглашениями ([e2e-auth.mjs](../scripts/e2e-auth.mjs)); нужны `dist/` и Playwright |
+| `npm run test:e2e` | сквозные проверки в Chromium подряд: админ-панель, вход с приглашениями, регистрация, ассистент, предупреждение о персональных данных, лаборатории, МИС на симуляторе ([16-testing.md](16-testing.md)); нужны `dist/` и Playwright |
+| `npm run test:e2e:auth`, `test:e2e:register`, `test:e2e:assistant`, `test:e2e:privacy`, `test:e2e:labs`, `test:e2e:mis`, `test:e2e:mobile` | одна сквозная проверка; `test:e2e:mobile` (телефоны 320–375 px) в общую цепочку не входит |
 | `npm run accounts -- <команда>` | суперадминистратор, тестовые пользователи, сброс пароля, восстановление доступа, резервная копия (`internal-docs/accounts.md`) |
 | `npm run lint`, `npm run lint:fix` | ESLint |
 | `npm run eval:privacy` | проверка обезличивания на размеченном наборе (`internal-docs/privacy-evaluation.md`) |
 | `npm run ai:check`, `ai:bench`, `ai:trace` | проверка связи, замер и трассировка внешней модели |
+| `npm run ai:eval` | понимание запросов на сценариях `tests/fixtures/ai-scenarios.js` с локальной заглушкой модели: без сети и ключа |
+| `npm run ai:diagnose`, `labs:diagnose` | полный путь сообщения через систему (ассистент и лаборатории) в режиме `mock`, без сети; режим с настоящей моделью — только вручную, с `--mode real --confirm-real` (платно) |
+| `npm run backup -- create\|verify\|restore\|prune\|status` | зашифрованные резервные копии всех баз и журнала аналитики ([15-deployment.md](15-deployment.md#резервные-копии)) |
+| `npm run mis:simulator` | локальный симулятор МИС с вымышленным API ([20-mis-integrations.md](20-mis-integrations.md#симулятор)) |
 | `npm run build:graph` | сборка графа дорог из OpenStreetMap |
 | `npm run demo:generate`, `demo:reset` | генерация демо-набора; сброс демо-записей |
 | `npm run data:collect`, `data:review`, `data:build`, `data:verify` | сборщик данных и проверка госврачей |

@@ -36,6 +36,7 @@ erDiagram
 [generator.js](../backend/demo/generator.js)), ДМС ([shared/dms.js](../shared/dms.js)),
 базу демо-записи и базу кабинета. Справочники в `data/` — ES-модули и JSON,
 а не таблицы; «связи» — ссылки по идентификаторам, которые проверяет код.
+Базы лабораторий и интеграций с МИС — в своих разделах ниже.
 
 ## Справочники в `data/`
 
@@ -321,6 +322,68 @@ CREATE INDEX bookings_account ON bookings(account_id, created_at) WHERE account_
 базы кабинета, без email и имени. При удалении аккаунта он обнуляется.
 Время — миллисекунды Unix.
 
+## SQLite: лаборатории
+
+[backend/labs/store.js](../backend/labs/store.js); файл `LAB_DB_PATH` (по
+умолчанию `var/demo/labs.sqlite`), схема 1. При первом запуске база
+заполняется демо-набором из [catalog.js](../backend/labs/catalog.js) —
+[19-laboratories.md](19-laboratories.md#демо-набор).
+
+```mermaid
+erDiagram
+    LABORATORY ||--o{ LAB_BRANCH : "филиалы"
+    LAB_BRANCH ||--o{ LAB_OFFERING : "цены"
+    LAB_TEST ||--o{ LAB_OFFERING : "исследование"
+    LAB_TEST ||--o{ LAB_TEST_SYNONYM : "синонимы"
+    LAB_TEST ||--o{ LAB_DEMO_RESULT : "пример бланка"
+    LAB_BRANCH ||--o{ LAB_FEE : "процедуры взятия"
+    LAB_BRANCH ||--o{ LAB_DAY : "дни окна"
+    LAB_BRANCH ||--o{ LAB_SLOT : "слоты"
+    LAB_SLOT ||--o{ LAB_BOOKING : "записи"
+    LAB_BOOKING ||--o{ LAB_BOOKING_ITEM : "строки цены"
+```
+
+| Таблица | Что хранит |
+|---|---|
+| `meta` | `secret` — ключ HMAC кодов отмены, создаётся при первом запуске |
+| `laboratories` | лаборатория: название (уникально), описание, контакты, `active`, `demo`, `version` |
+| `lab_branches` | филиал: адрес, район, координаты (`CHECK` — в пределах Казани), часы (`hours_json`), правила взятия (`collection_json`), длина слота 5–60 мин, вместимость 1–10, режимы `online,walk_in` |
+| `lab_tests` | исследование: код `[A-Z0-9_]{2,40}`, категория, биоматериал (`venous_blood`, `capillary_blood`, `urine`, `feces`, `swab`), подготовка, срок, `fasting`, `requires_booking`, состав (`components_json`) |
+| `lab_test_synonyms` | синонимы и их нормализованная форма для поиска |
+| `lab_offerings` | «филиал × исследование»: цена в рублях, срок, доступность, условия, дата цены; одна строка на пару |
+| `lab_fees` | процедура взятия: филиал × вид биоматериала, цена |
+| `lab_days`, `lab_slots` | построенные дни окна и слоты: начало и конец, вместимость, `taken` (занято «другими пациентами» набора), `booked`, `blocked`; `CHECK (taken + booked <= capacity)`, один слот на филиал и время |
+| `lab_bookings` | запись: номер `LAB-ДДММГГ-XXXXX`, филиал, слот, статус `CONFIRMED` или `CANCELLED`, сумма, ключ идемпотентности (уникален), `account_id`, кто отменил (`user` или `admin`) |
+| `lab_booking_items` | строки цены записи — исследования и процедуры — на момент записи |
+| `lab_demo_results` | синтетические примеры бланков для страницы исследования |
+
+Персональных данных пациента нет. `account_id` — случайный id из базы
+кабинета; он обнуляется при удалении аккаунта и через 30 дней после даты
+визита. Слоты старше 7 дней без записей удаляются при достройке окна.
+
+## SQLite: интеграции с МИС
+
+[backend/booking/mis/ledger.js](../backend/booking/mis/ledger.js); файл
+`INTEGRATIONS_DB_PATH` (по умолчанию `var/integrations/integrations.sqlite`),
+схема 1. Создаётся, только если `MIS_INTEGRATIONS=on`
+([20-mis-integrations.md](20-mis-integrations.md)).
+
+| Таблица | Что хранит |
+|---|---|
+| `meta` | `token_secret` — ключ HMAC кодов отмены записей через МИС |
+| `integrations` | подключённая клиника: тип МИС, несекретная конфигурация (`config_json`), **имя** переменной окружения с секретом (`secret_env`), статус |
+| `mappings` | внешний id → id МедКарты для филиала, врача, услуги, специальности |
+| `catalog` | последний снимок справочников МИС, без данных пациентов |
+| `booking_ops` | операция записи: номер `MK-ГГММДД-XXXXX` (дата по UTC), наш ключ запроса (уникален), слот МедКарты и внешний, врач, филиал, услуга, время, состояние жизненного цикла, внешний id записи, число попыток сверки, `reconcile_after`, `account_id`, `version` |
+| `booking_events` | история переходов состояний (аудит) |
+| `sync_runs` | синхронизации: начало, конец, итог, счётчики, код ошибки |
+| `tech_events` | технический журнал интеграции: уровень, код, деталь без ПДн |
+| `webhook_events` | id принятых webhook-событий — повтор не применяется |
+
+Индекс `booking_ops_active_slot` — уникальный по `(integration_id,
+external_slot_id)` для активных состояний: на один слот МИС не может быть
+двух активных операций. Секретов, ФИО и телефонов в базе нет.
+
 ## SQLite: статистика
 
 Отдельный файл (`stats.sqlite` рядом с базой аккаунтов или `STATS_DB_PATH`):
@@ -365,4 +428,5 @@ CREATE INDEX bookings_account ON bookings(account_id, created_at) WHERE account_
 
 Ключи `localStorage` и `sessionStorage` — [04-frontend.md](04-frontend.md).
 Номера и токены демо-записей гостя хранятся только в браузере
-(`medkarta.demo-bookings`); записи кабинета браузер получает с сервера.
+(`medkarta.demo-bookings`, для лабораторий — `medkarta.lab-bookings`, корзина
+анализов — `medkarta.lab-cart`); записи кабинета браузер получает с сервера.

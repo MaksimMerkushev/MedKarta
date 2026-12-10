@@ -59,17 +59,19 @@ flowchart TD
 
 - Сопоставление API — по **точному пути** (без строки запроса), а не по
   префиксу: `/api/routeXYZ` не попадает в обработчик `/api/route`.
-  Исключение — `/api/me` и `/api/admin`: им отдаётся сам путь и всё под
-  ним (`/api/admin/…`, но не `/api/administrator`), а метод и путь
-  с параметрами (`/api/admin/users/:id`) сопоставляет таблица маршрутов
-  [router.js](../backend/http/router.js); параметр — `[A-Za-z0-9_-]{1,64}`,
-  неизвестный маршрут — `404`.
+  Исключение — префиксы `/api/me`, `/api/admin`, `/api/labs`,
+  `/api/integrations`, `/api/legal` и `/api/privacy`: им отдаётся сам путь и
+  всё под ним (`/api/admin/…`, но не `/api/administrator`), а метод и путь
+  с параметрами (`/api/admin/users/:id`, `/api/labs/tests/:code`)
+  сопоставляет таблица маршрутов [router.js](../backend/http/router.js);
+  параметр — `[A-Za-z0-9_-]{1,64}`, неизвестный маршрут — `404` (webhook МИС
+  разбирает путь своим выражением).
 - Таблица путей собирается из обработчиков: `/api/chat` (за проверкой входа
   в кабинет, [chatAccess.js](../backend/api/chatAccess.js)), `/api/route`,
-  `/api/travel-times`, `/api/events`, `/api/config`, пути кабинета
-  (`ACCOUNT_PATHS`) и демо-записи (`DEMO_BOOKING_PATHS`), префиксы
-  `/api/me` и `/api/admin`. Полный список —
-  [12-api-reference.md](12-api-reference.md).
+  `/api/travel-times`, `/api/events`, `/api/config`, `/api/health`,
+  `/api/health/ready`, пути кабинета (`ACCOUNT_PATHS`), активации
+  (`ACTIVATION_PATHS`) и записи (`BOOKING_PATHS`), префиксы выше. Полный
+  список — [12-api-reference.md](12-api-reference.md).
 - Каждый ответ API учитывается в
   [requestStats.js](../backend/observability/requestStats.js): число, статус
   и время по группам путей (без строки запроса и id) и почасовые корзины за
@@ -155,6 +157,12 @@ N-е значение с конца `X-Forwarded-For`. IPv6 считается �
 | прочие запросы кабинета | 300 за 5 мин | — | 64 КБ |
 | `/api/me/*` | 300 за 5 мин; проверка пароля или кода — 10 за 15 мин | scrypt — та же очередь | 16 КБ; ключ доступа — 32 КБ; аватар — 400 КБ |
 | `/api/admin/*` | 600 за 5 мин | — | 32 КБ |
+| `GET /api/labs/*` | 600 за 5 мин | — | — |
+| `POST /api/labs/quote` | 120 за 5 мин | — | 16 КБ |
+| `POST /api/labs/bookings/cancel`, `/lookup` | 60 за 5 мин | — | 16 КБ |
+| `POST /api/labs/bookings` | 10 за 15 мин | — | 16 КБ |
+| `POST /api/integrations/:id/webhook` | 120 за 5 мин | — | 64 КБ, сырое тело |
+| `/api/health`, `/api/health/ready` | — (ответ кэшируется на 5 и 30 с) | — | — |
 
 Эти счётчики живут **в памяти процесса** (кроме счётчиков подбора пароля и
 писем — они в базе аккаунтов): при нескольких экземплярах сервера
@@ -181,5 +189,8 @@ N-е значение с конца `X-Forwarded-For`. IPv6 считается �
 | Privacy Gateway и Token Vault | [07-privacy.md](07-privacy.md) |
 | Движок маршрутизации | [09-routing-engine.md](09-routing-engine.md) |
 | Строгий подбор, слой коннекторов записи ([booking/](../backend/booking)) и хранилище записи | [11-demo-booking.md](11-demo-booking.md) |
+| Интеграции с МИС ([booking/mis/](../backend/booking/mis/core.js)) | [20-mis-integrations.md](20-mis-integrations.md) |
+| Лаборатории ([labs/](../backend/labs/service.js)) | [19-laboratories.md](19-laboratories.md) |
+| Резервные копии ([ops/backup.js](../backend/ops/backup.js)), проверка здоровья ([api/health.js](../backend/api/health.js)) | [15-deployment.md](15-deployment.md) |
 | Аккаунты, роли, админ-панель | `internal-docs/accounts.md` |
 | Аналитика | `internal-docs/analytics.md`, [17-performance-and-observability.md](17-performance-and-observability.md) |

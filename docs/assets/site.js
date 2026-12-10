@@ -15,7 +15,7 @@
  */
 (function (root) {
   var REPOSITORY = 'https://github.com/MaksimMerkushev/MedKarta';
-  var COMMIT = 'd9c0de6098105622d726be7e67224e962a5dd905';
+  var COMMIT = 'ed747099fb9b409476a06e639c6a63b926769075';
   // Файлы внутри docs/ (скрипты проверки, настройки сайта) появились после
   // документируемого коммита — ссылки на них ведут в ветку main.
   var DOCS_BRANCH = 'main';

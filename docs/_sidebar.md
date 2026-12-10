@@ -16,6 +16,8 @@
   - [15. Развёртывание](15-deployment.md)
   - [16. Тестирование](16-testing.md)
   - [17. Производительность и наблюдаемость](17-performance-and-observability.md)
+  - [19. Лаборатории](19-laboratories.md)
+  - [20. Интеграции с МИС](20-mis-integrations.md)
 - Справочные материалы
   - [Трассируемость](traceability.md)
   - [Глоссарий](glossary.md)
